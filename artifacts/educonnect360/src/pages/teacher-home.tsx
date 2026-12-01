@@ -51,7 +51,7 @@ export default function TeacherHome() {
   const [advisorFlagged, setAdvisorFlagged] = useState<AdvisorFlaggedStudent[]>([]);
   const [todaySubstitutes, setTodaySubstitutes] = useState<TodaySubstituteAssignment[]>([]);
 
-  const advisorRoom = profile?.advisorRoom || profile?.gradeLevel || "ม.2/1";
+  const advisorRoom = profile?.advisorRoom || profile?.gradeLevel || "";
   const advisorBaseGrade = advisorRoom.trim().split("/")[0] || "";
   const isGraduatingAdvisorRoom = GRADUATING_BASE_GRADES.has(advisorBaseGrade);
 
@@ -95,17 +95,22 @@ export default function TeacherHome() {
     };
   }, [profile?.id, profile?.uid]);
 
+  const myTeacherId = profile?.id || profile?.uid || "";
   const displayedClasses = viewAllClasses
     ? classes
     : scheduleViewTab === "advisor"
-      ? classes.filter(
+      ? advisorRoom
+        ? classes.filter(
+            (c) =>
+              isAdvisorHomeroomClass(c) &&
+              (c.gradeLevel === advisorRoom || c.name.includes(advisorRoom)),
+          )
+        : []
+      : classes.filter(
           (c) =>
-            isAdvisorHomeroomClass(c) &&
-            (!advisorRoom ||
-              c.gradeLevel === advisorRoom ||
-              c.name.includes(advisorRoom)),
-        )
-      : classes.filter((c) => !isAdvisorHomeroomClass(c));
+            !isAdvisorHomeroomClass(c) &&
+            (!myTeacherId || c.teacherId === myTeacherId),
+        );
 
   useEffect(() => {
     const schoolId = profile?.schoolId;
@@ -364,7 +369,7 @@ export default function TeacherHome() {
                 }`}
               >
                 <i className="fa-solid fa-graduation-cap text-primary" />
-                <span>ตารางเรียนห้องที่ปรึกษา ({advisorRoom})</span>
+                <span>ตารางเรียนห้องที่ปรึกษา{advisorRoom ? ` (${advisorRoom})` : ""}</span>
               </button>
             </div>
 
@@ -375,7 +380,7 @@ export default function TeacherHome() {
                 className="h-9 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <i className="fa-solid fa-bullhorn text-destructive text-[11px]" />
-                <span>ประกาศห้อง {advisorRoom}</span>
+                <span>ประกาศห้อง{advisorRoom ? ` ${advisorRoom}` : "ที่ปรึกษา"}</span>
               </button>
 
               <button
@@ -444,7 +449,7 @@ export default function TeacherHome() {
                 {viewAllClasses
                   ? "ห้องเรียนทั้งหมดในโรงเรียน"
                   : scheduleViewTab === "advisor"
-                    ? `ห้องที่ปรึกษาที่รับผิดชอบ (${advisorRoom})`
+                    ? `ห้องที่ปรึกษาที่รับผิดชอบ${advisorRoom ? ` (${advisorRoom})` : ""}`
                     : "ห้องเรียนตามตารางสอนของฉัน"}
               </h2>
               <span className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground text-xs font-semibold border border-border">

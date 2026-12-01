@@ -30,6 +30,7 @@ import {
   getSchoolStructure,
   saveSchoolStructure,
   updateTeacherContactProfile,
+  updateUserRole,
 } from "@/lib/firestore";
 import { parseExcelOrCsv, exportToExcel } from "@/lib/excel-helper";
 import { backupBeforeResetToDrive, buildCsvBackup } from "@/lib/drive-backup";
@@ -47,6 +48,7 @@ export default function AdminDashboard() {
   const { profile, firebaseUser, logout } = useAuth();
   const { toast } = useToast();
   const { isDark, toggleTheme } = useThemeToggle();
+  const isDev = profile?.role === "dev";
 
   const [activeTab, setActiveTab] = useState<
     "invites" | "whitelist" | "users" | "schedules" | "import-students" | "classes" | "langmind" | "drive" | "grades-promotion"
@@ -108,8 +110,12 @@ export default function AdminDashboard() {
     classList: string[];
   } | null>(null);
 
-  // Tab 2: Admin Whitelist state
+  // Tab 2: Developer Superadmin Role Manager & Admin Whitelist state (Dev only)
   const [whitelist, setWhitelist] = useState<AdminWhitelist[]>([]);
+  const [allSystemUsers, setAllSystemUsers] = useState<User[]>([]);
+  const [devUserSearch, setDevUserSearch] = useState("");
+  const [devRoleFilter, setDevRoleFilter] = useState<"all" | "dev" | "admin" | "teacher">("all");
+  const [updatingRoleUid, setUpdatingRoleUid] = useState<string | null>(null);
   const [loadingWhitelist, setLoadingWhitelist] = useState(false);
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminNote, setNewAdminNote] = useState("");
@@ -321,7 +327,11 @@ export default function AdminDashboard() {
 
   // Fetch Whitelist, Users, and Classes when switching tabs
   useEffect(() => {
-    if (activeTab === "whitelist" && whitelist.length === 0) {
+    if (activeTab === "whitelist") {
+      if (!isDev) {
+        setActiveTab("invites");
+        return;
+      }
       loadWhitelist();
     } else if (activeTab === "users" && users.length === 0) {
       loadUsersAndTokens();
@@ -334,7 +344,7 @@ export default function AdminDashboard() {
     } else if (activeTab === "langmind") {
       loadLangMind();
     }
-  }, [activeTab]);
+  }, [activeTab, isDev]);
 
   async function loadLangMind() {
     setLoadingLangmind(true);
@@ -376,18 +386,74 @@ export default function AdminDashboard() {
   }
 
   async function loadWhitelist() {
+    if (!isDev) return;
     setLoadingWhitelist(true);
     try {
-      const list = await getAllAdminWhitelist(profile?.schoolId);
+      const [list, systemUsers] = await Promise.all([
+        getAllAdminWhitelist(),
+        getAllUsers(),
+      ]);
       setWhitelist(list);
+      setAllSystemUsers(
+        systemUsers.sort((a, b) => {
+          const order: Record<string, number> = { dev: 0, admin: 1, teacher: 2, student: 3, parent: 4 };
+          const diff = (order[a.role] ?? 9) - (order[b.role] ?? 9);
+          if (diff !== 0) return diff;
+          return (b.createdAt || "").localeCompare(a.createdAt || "");
+        }),
+      );
     } catch (err) {
       toast({
         variant: "destructive",
-        title: "โหลดรายชื่อแอดมินไม่สำเร็จ",
+        title: "โหลดข้อมูลผู้ดูแลระบบไม่สำเร็จ",
         description: err instanceof Error ? err.message : "กรุณาลองใหม่อีกครั้ง",
       });
     } finally {
       setLoadingWhitelist(false);
+    }
+  }
+
+  async function handleChangeUserRole(targetUser: User, nextRole: User["role"]) {
+    if (!isDev) return;
+    if (targetUser.id === (profile?.id || profile?.uid) && nextRole !== "dev") {
+      toast({
+        variant: "destructive",
+        title: "ไม่สามารถลดสิทธิ์บัญชีของตัวเองได้",
+        description: "เพื่อป้องกันการล็อกตัวเองออกจากระบบ Developer",
+      });
+      return;
+    }
+    setUpdatingRoleUid(targetUser.id);
+    try {
+      await updateUserRole(targetUser.id, nextRole);
+      const roleLabels: Record<string, string> = {
+        dev: "Developer (Superadmin)",
+        admin: "ผู้ดูแลสถานศึกษา (Admin)",
+        teacher: "คุณครู (Teacher)",
+        student: "นักเรียน (Student)",
+        parent: "ผู้ปกครอง (Parent)",
+      };
+      toast({
+        title: "เปลี่ยนยศผู้ใช้สำเร็จ",
+        description: `${targetUser.fullName || targetUser.displayName || targetUser.email} → ${roleLabels[nextRole] || nextRole}`,
+      });
+      setAllSystemUsers((prev) =>
+        prev.map((u) => (u.id === targetUser.id ? { ...u, role: nextRole } : u)),
+      );
+      setUsers((prev) =>
+        prev.map((u) => (u.id === targetUser.id ? { ...u, role: nextRole } : u)),
+      );
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "เปลี่ยนยศไม่สำเร็จ",
+        description:
+          err instanceof Error
+            ? `${err.message} (กรุณาตรวจสอบว่าได้ Publish ไฟล์ firestore.rules ล่าสุดบน Firebase Console แล้ว)`
+            : "กรุณาลองใหม่อีกครั้ง",
+      });
+    } finally {
+      setUpdatingRoleUid(null);
     }
   }
 
@@ -1000,11 +1066,18 @@ export default function AdminDashboard() {
               <i className="fa-solid fa-shield-halved text-base" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-bold text-foreground leading-tight text-sm sm:text-base truncate">
-                แผงควบคุมผู้ดูแลระบบสถานศึกษา
+              <h1 className="font-bold text-foreground leading-tight text-sm sm:text-base truncate flex items-center gap-2">
+                <span>{isDev ? "แผงควบคุม Developer (Superadmin)" : "แผงควบคุมผู้ดูแลระบบสถานศึกษา"}</span>
+                {isDev && (
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-600 text-white uppercase tracking-wider">
+                    DEV
+                  </span>
+                )}
               </h1>
               <p className="text-xs text-muted-foreground hidden sm:block truncate">
-                จัดการบุคลากร ตารางเรียน นักเรียน และฝ่าย AI ประจำโรงเรียน
+                {isDev
+                  ? "สิทธิ์สูงสุด: จัดการยศ Developer / Admin และควบคุมทุกสถานศึกษาในระบบ"
+                  : "จัดการบุคลากร ตารางเรียน นักเรียน และฝ่าย AI ประจำโรงเรียน"}
               </p>
             </div>
           </div>
@@ -1144,25 +1217,27 @@ export default function AdminDashboard() {
             </span>
           </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "whitelist"}
-            onClick={() => setActiveTab("whitelist")}
-            className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
-              activeTab === "whitelist"
-                ? "border-primary text-primary font-semibold"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <i className="fa-solid fa-user-shield" />
-            <span>สิทธิ์แอดมิน</span>
-            {whitelist.length > 0 && (
-              <span className="px-1.5 py-0.5 text-xs rounded-md bg-muted text-muted-foreground font-semibold">
-                {whitelist.length}
-              </span>
-            )}
-          </button>
+          {isDev && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "whitelist"}
+              onClick={() => setActiveTab("whitelist")}
+              className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
+                activeTab === "whitelist"
+                  ? "border-indigo-600 text-indigo-700 dark:text-indigo-400 font-semibold"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <i className="fa-solid fa-crown text-indigo-600" />
+              <span>จัดการยศ Dev / Admin</span>
+              {allSystemUsers.filter((u) => u.role === "admin" || u.role === "dev").length > 0 && (
+                <span className="px-1.5 py-0.5 text-xs rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">
+                  {allSystemUsers.filter((u) => u.role === "admin" || u.role === "dev").length}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -1584,17 +1659,198 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* TAB 2: ADMIN WHITELIST */}
-        {activeTab === "whitelist" && (
+        {/* TAB 2: DEVELOPER SUPERADMIN DASHBOARD (Dev Only) */}
+        {isDev && activeTab === "whitelist" && (() => {
+          const devCount = allSystemUsers.filter((u) => u.role === "dev").length;
+          const adminCount = allSystemUsers.filter((u) => u.role === "admin").length;
+          const teacherCount = allSystemUsers.filter((u) => u.role === "teacher").length;
+          const studentCount = allSystemUsers.filter((u) => u.role === "student").length;
+          const q = devUserSearch.trim().toLowerCase();
+          const filteredDevUsers = allSystemUsers.filter((u) => {
+            if (devRoleFilter !== "all" && u.role !== devRoleFilter) return false;
+            if (!q) return true;
+            return (
+              (u.fullName || "").toLowerCase().includes(q) ||
+              (u.displayName || "").toLowerCase().includes(q) ||
+              (u.email || "").toLowerCase().includes(q) ||
+              (u.schoolName || "").toLowerCase().includes(q)
+            );
+          });
+
+          return (
           <div className="space-y-6">
+            {/* Developer Overview Stats */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white rounded-2xl border border-indigo-200 p-4 shadow-sm">
+                <p className="text-xs font-semibold text-indigo-600 flex items-center gap-1.5">
+                  <i className="fa-solid fa-crown" /> Developer (สูงสุด)
+                </p>
+                <p className="text-2xl font-extrabold text-slate-900 mt-1">{devCount}</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-purple-200 p-4 shadow-sm">
+                <p className="text-xs font-semibold text-purple-600 flex items-center gap-1.5">
+                  <i className="fa-solid fa-shield-halved" /> ผู้ดูแลสถานศึกษา (Admin)
+                </p>
+                <p className="text-2xl font-extrabold text-slate-900 mt-1">{adminCount}</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-teal-200 p-4 shadow-sm">
+                <p className="text-xs font-semibold text-teal-600 flex items-center gap-1.5">
+                  <i className="fa-solid fa-chalkboard-user" /> คุณครูทั้งระบบ
+                </p>
+                <p className="text-2xl font-extrabold text-slate-900 mt-1">{teacherCount}</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-sm">
+                <p className="text-xs font-semibold text-emerald-600 flex items-center gap-1.5">
+                  <i className="fa-solid fa-user-graduate" /> นักเรียนทั้งระบบ
+                </p>
+                <p className="text-2xl font-extrabold text-slate-900 mt-1">{studentCount}</p>
+              </div>
+            </div>
+
+            {/* Role Management Table (All Users across All Schools) */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+                    <i className="fa-solid fa-user-gear text-indigo-600" />
+                    จัดการยศผู้ใช้งานทั้งระบบ (มอบสิทธิ์ Admin / Dev)
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    สามารถแต่งตั้งหรือเปลี่ยนยศผู้ใช้ระหว่าง Developer, Admin, คุณครู และนักเรียนได้ทันที
+                  </p>
+                </div>
+                <button
+                  onClick={loadWhitelist}
+                  className="text-xs text-slate-500 hover:text-indigo-600 flex items-center gap-1 transition cursor-pointer w-fit"
+                >
+                  <i className="fa-solid fa-rotate-right" /> รีเฟรชข้อมูล
+                </button>
+              </div>
+
+              <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <input
+                  type="text"
+                  value={devUserSearch}
+                  onChange={(e) => setDevUserSearch(e.target.value)}
+                  placeholder="ค้นหาชื่อ, อีเมล หรือชื่อโรงเรียน..."
+                  className="flex-1 px-3.5 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                />
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(
+                    [
+                      { id: "all", label: `ทั้งหมด (${allSystemUsers.length})` },
+                      { id: "dev", label: `Dev (${devCount})` },
+                      { id: "admin", label: `Admin (${adminCount})` },
+                      { id: "teacher", label: `ครู (${teacherCount})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setDevRoleFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        devRoleFilter === f.id
+                          ? "bg-indigo-600 text-white shadow-xs"
+                          : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {loadingWhitelist ? (
+                <div className="p-10 text-center text-slate-400 text-sm">
+                  <i className="fa-solid fa-circle-notch fa-spin mr-2" /> กำลังโหลดรายชื่อผู้ใช้ทั้งระบบ...
+                </div>
+              ) : filteredDevUsers.length === 0 ? (
+                <div className="p-10 text-center text-slate-400 text-sm">
+                  ไม่พบผู้ใช้งานที่ตรงกับเงื่อนไข
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50/70 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
+                      <tr>
+                        <th className="py-3 px-4">ชื่อ-นามสกุล</th>
+                        <th className="py-3 px-4">อีเมล</th>
+                        <th className="py-3 px-4">สถานศึกษา</th>
+                        <th className="py-3 px-4">ยศปัจจุบัน</th>
+                        <th className="py-3 px-4 text-right">เปลี่ยนยศ (เฉพาะ Dev)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-700">
+                      {filteredDevUsers.slice(0, 100).map((u) => {
+                        const isSelf = u.id === (profile?.id || profile?.uid);
+                        return (
+                          <tr key={u.id} className="hover:bg-slate-50/60 transition">
+                            <td className="py-3 px-4 font-semibold text-slate-900">
+                              {u.fullName || u.displayName || "ไม่มีชื่อ"}
+                              {isSelf && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                                  คุณ
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 font-medium text-slate-700">
+                              {u.email || "-"}
+                            </td>
+                            <td className="py-3 px-4 text-slate-600">
+                              {u.schoolName || u.schoolId || "-"}
+                            </td>
+                            <td className="py-3 px-4">
+                              {u.role === "dev" ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-indigo-800 bg-indigo-100 border border-indigo-300 font-bold">
+                                  <i className="fa-solid fa-crown text-[10px]" /> Developer
+                                </span>
+                              ) : u.role === "admin" ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-purple-700 bg-purple-50 border border-purple-200 font-semibold">
+                                  <i className="fa-solid fa-shield-halved text-[10px]" /> Admin
+                                </span>
+                              ) : u.role === "teacher" ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-teal-700 bg-teal-50 border border-teal-200 font-medium">
+                                  คุณครู
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-slate-600 bg-slate-100 border border-slate-200 font-medium">
+                                  {u.role === "student" ? "นักเรียน" : u.role}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <select
+                                aria-label={`เปลี่ยนยศของ ${u.fullName || u.email}`}
+                                disabled={updatingRoleUid === u.id || isSelf}
+                                value={u.role}
+                                onChange={(e) =>
+                                  handleChangeUserRole(u, e.target.value as User["role"])
+                                }
+                                className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 disabled:opacity-50 cursor-pointer"
+                              >
+                                <option value="dev">Developer (Dev)</option>
+                                <option value="admin">ผู้ดูแลสถานศึกษา (Admin)</option>
+                                <option value="teacher">คุณครู (Teacher)</option>
+                                <option value="student">นักเรียน (Student)</option>
+                              </select>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
             {/* Add Admin Form */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm">
-              <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+              <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 <i className="fa-solid fa-user-plus text-emerald-600" />
-                เพิ่มอีเมลผู้ดูแลระบบ (Admin Whitelist)
+                เพิ่มอีเมลผู้ดูแลระบบล่วงหน้า (Admin Whitelist)
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                เพิ่มอีเมลที่ได้รับอนุมัติสิทธิ์ผู้ดูแลระบบ (Admin Whitelist) โดยไม่จำกัดโดเมน เมื่อเพิ่มแล้วเจ้าของอีเมลจะสามารถลงทะเบียนแอดมินหรือเข้าสู่ระบบได้ทันที
+                เพิ่มอีเมลสำหรับผู้ที่ยังไม่ได้สมัครสมาชิก เพื่อให้ลงทะเบียนเป็น Admin ได้ทันที
               </p>
 
               <form onSubmit={handleAddAdmin} className="mt-4 flex flex-col sm:flex-row gap-3">
@@ -1616,7 +1872,7 @@ export default function AdminDashboard() {
                 <button
                   type="submit"
                   disabled={addingAdmin}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-sm transition shadow-sm shadow-emerald-600/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-sm transition shadow-sm shadow-emerald-600/20 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {addingAdmin ? (
                     <>
@@ -1637,12 +1893,12 @@ export default function AdminDashboard() {
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
               <div className="p-4 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold text-slate-800">รายชื่ออีเมลที่ได้รับสิทธิ์แอดมิน</span>
+                  <span className="text-sm font-semibold text-slate-800">รายชื่ออีเมลที่อนุมัติล่วงหน้า (Admin Whitelist)</span>
                   <span className="text-xs text-slate-400">({whitelist.length} บัญชี)</span>
                 </div>
                 <button
                   onClick={loadWhitelist}
-                  className="text-xs text-slate-500 hover:text-emerald-600 flex items-center gap-1 transition"
+                  className="text-xs text-slate-500 hover:text-emerald-600 flex items-center gap-1 transition cursor-pointer"
                 >
                   <i className="fa-solid fa-rotate-right" /> รีเฟรช
                 </button>
@@ -1706,7 +1962,8 @@ export default function AdminDashboard() {
               )}
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* TAB 3: USERS & PARENT TOKENS */}
         {activeTab === "users" && (
@@ -1814,6 +2071,8 @@ export default function AdminDashboard() {
                         const isStudent = u.role === "student";
                         const isTeacher = u.role === "teacher";
                         const isAdmin = u.role === "admin";
+                        const isDevRow = u.role === "dev";
+                        const isSelfRow = u.id === (profile?.id || profile?.uid);
 
                         return (
                           <tr key={u.id} className="hover:bg-slate-50/60 transition">
@@ -1831,6 +2090,11 @@ export default function AdminDashboard() {
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-teal-700 bg-teal-50 border border-teal-200 font-medium">
                                   <i className="fa-solid fa-chalkboard-user mr-1 text-[10px]" />
                                   คุณครู
+                                </span>
+                              ) : isDevRow ? (
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-indigo-800 bg-indigo-100 border border-indigo-300 font-bold">
+                                  <i className="fa-solid fa-crown mr-1 text-[10px]" />
+                                  Developer
                                 </span>
                               ) : isAdmin ? (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-purple-700 bg-purple-50 border border-purple-200 font-medium">
@@ -1970,7 +2234,24 @@ export default function AdminDashboard() {
                               {u.createdAt ? new Date(u.createdAt).toLocaleDateString("th-TH") : "-"}
                             </td>
                             <td className="py-3 px-4 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
+                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                {isDev && !isSelfRow && (
+                                  <select
+                                    aria-label={`เปลี่ยนยศของ ${u.fullName || u.email}`}
+                                    disabled={updatingRoleUid === u.id}
+                                    value={u.role}
+                                    onChange={(e) =>
+                                      handleChangeUserRole(u, e.target.value as User["role"])
+                                    }
+                                    className="h-7 px-2 rounded-lg border border-indigo-200 bg-indigo-50/70 text-[11px] font-semibold text-indigo-800 disabled:opacity-50 cursor-pointer"
+                                    title="เปลี่ยนยศผู้ใช้ (เฉพาะ Developer)"
+                                  >
+                                    <option value="dev">Dev</option>
+                                    <option value="admin">Admin</option>
+                                    <option value="teacher">คุณครู</option>
+                                    <option value="student">นักเรียน</option>
+                                  </select>
+                                )}
                                 {isTeacher && (
                                   <button
                                     onClick={() => setEditingTeacherUser(u)}
@@ -1980,21 +2261,23 @@ export default function AdminDashboard() {
                                     <i className="fa-solid fa-pen-to-square" /> แก้ไขที่ปรึกษา
                                   </button>
                                 )}
-                                <button
-                                  onClick={() => handleDeleteUser(u.id, u.fullName || u.displayName || u.email)}
-                                  disabled={deletingUserId === u.id}
-                                  className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition disabled:opacity-50 text-xs font-medium cursor-pointer flex items-center gap-1"
-                                >
-                                  {deletingUserId === u.id ? (
-                                    <>
-                                      <i className="fa-solid fa-circle-notch fa-spin text-[10px]" /> กำลังลบ...
-                                    </>
-                                  ) : (
-                                    <>
-                                      <i className="fa-solid fa-trash-can mr-1" /> ลบ
-                                    </>
-                                  )}
-                                </button>
+                                {(!isDevRow || (isDev && !isSelfRow)) && (
+                                  <button
+                                    onClick={() => handleDeleteUser(u.id, u.fullName || u.displayName || u.email)}
+                                    disabled={deletingUserId === u.id}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition disabled:opacity-50 text-xs font-medium cursor-pointer flex items-center gap-1"
+                                  >
+                                    {deletingUserId === u.id ? (
+                                      <>
+                                        <i className="fa-solid fa-circle-notch fa-spin text-[10px]" /> กำลังลบ...
+                                      </>
+                                    ) : (
+                                      <>
+                                        <i className="fa-solid fa-trash-can mr-1" /> ลบ
+                                      </>
+                                    )}
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>

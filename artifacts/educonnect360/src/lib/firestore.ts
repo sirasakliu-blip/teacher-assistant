@@ -848,12 +848,24 @@ export async function getClassesForTeacher(
   const snaps = await Promise.all(promises);
   const map = new Map<string, Class>();
 
-  snaps.forEach((snap) => {
-    snap.docs.forEach((d) => {
-      const cls = mapClassDoc(d.id, d.data());
-      map.set(d.id, cls);
-    });
+  // First query: classes actually owned/taught by this teacher
+  snaps[0]?.docs.forEach((d) => {
+    const cls = mapClassDoc(d.id, d.data());
+    map.set(d.id, cls);
   });
+
+  // Second query (if advisorRoom is set): ONLY include homeroom advisor classes, NEVER other teachers' subject classes
+  if (snaps[1]) {
+    snaps[1].docs.forEach((d) => {
+      const cls = mapClassDoc(d.id, d.data());
+      const clsName = (cls.name || "").trim();
+      const isHomeroom =
+        clsName.startsWith("ห้องเรียน ") || clsName.startsWith("ห้องเรียนประจำชั้น");
+      if (isHomeroom || cls.teacherId === teacherId) {
+        map.set(d.id, cls);
+      }
+    });
+  }
 
   // Deduplicate by normalized (name + gradeLevel) to prevent showing redundant duplicate cards
   const seenKeys = new Map<string, Class>();

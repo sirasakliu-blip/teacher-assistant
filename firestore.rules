@@ -69,10 +69,10 @@ service cloud.firestore {
       allow write: if isAuthenticated();
     }
 
-    // 3. จัดการสิทธิ์แอดมิน (Admin Whitelist)
+    // 3. จัดการสิทธิ์แอดมิน (Admin Whitelist — เฉพาะ Dev เท่านั้นที่เพิ่ม/ลบสิทธิ์ได้)
     match /admin_whitelist/{email} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isDev();
     }
 
     // 4. ข้อมูลรายชื่อนักเรียน (Students)
