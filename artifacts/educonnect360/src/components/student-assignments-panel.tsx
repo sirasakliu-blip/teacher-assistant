@@ -209,6 +209,15 @@ function SubmitAssignmentModal({
             <i className="fa-solid fa-xmark" />
           </button>
         </div>
+
+        {existing?.feedback && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 space-y-1">
+            <p className="font-bold flex items-center gap-1.5">
+              <i className="fa-solid fa-comment-dots" /> ความเห็น / Feedback จากครูผู้สอน
+            </p>
+            <p className="whitespace-pre-line">{existing.feedback}</p>
+          </div>
+        )}
         <p className="text-sm text-muted-foreground mb-3 whitespace-pre-line">{assignment.description}</p>
 
         {assignment.attachments && assignment.attachments.length > 0 && (

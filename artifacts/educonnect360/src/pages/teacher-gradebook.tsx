@@ -33,6 +33,7 @@ export default function TeacherGradebook() {
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(true);
   const [scoreDrafts, setScoreDrafts] = useState<Record<string, string>>({});
+  const [feedbackDrafts, setFeedbackDrafts] = useState<Record<string, string>>({});
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [uploadingExcel, setUploadingExcel] = useState(false);
@@ -141,8 +142,9 @@ export default function TeacherGradebook() {
 
     setSavingStudentId(studentId);
     try {
-      await recordOrUpdateStudentScore(assignmentId, studentId, score);
-      toast({ title: "บันทึกคะแนนสำเร็จ" });
+      const inlineFeedback = feedbackDrafts[studentId];
+      await recordOrUpdateStudentScore(assignmentId, studentId, score, inlineFeedback);
+      toast({ title: "บันทึกคะแนนและความเห็นสำเร็จ" });
       setEditingStudentId(null);
       await load();
     } catch (err) {
@@ -437,6 +439,12 @@ export default function TeacherGradebook() {
                       ) : !(submission?.attachments && submission.attachments.length > 0) && !submission?.fileName ? (
                         <span className="text-muted-foreground/75 italic">ยังไม่ได้ส่งในระบบ (ให้คะแนนได้เลย)</span>
                       ) : null}
+                      {submission?.feedback && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium line-clamp-2" title={submission.feedback}>
+                          <i className="fa-solid fa-comment-dots mr-1" />
+                          ความเห็นครู: {submission.feedback}
+                        </p>
+                      )}
                     </div>
 
                     {/* Direct Score Entry & Review Modal Trigger */}
@@ -459,16 +467,17 @@ export default function TeacherGradebook() {
                           <button
                             onClick={() => {
                               setScoreDrafts((prev) => ({ ...prev, [student.id]: String(currentScore) }));
+                              setFeedbackDrafts((prev) => ({ ...prev, [student.id]: submission?.feedback || "" }));
                               setEditingStudentId(student.id);
                             }}
                             className="text-xs text-muted-foreground hover:text-primary transition-colors p-1 cursor-pointer"
-                            title="แก้ไขคะแนนด่วน"
+                            title="แก้ไขคะแนนและความเห็นด่วน"
                           >
                             <i className="fa-solid fa-pen-to-square" />
                           </button>
                         </div>
                       ) : (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <input
                             type="number"
                             min={0}
@@ -503,6 +512,15 @@ export default function TeacherGradebook() {
                               setScoreDrafts((prev) => ({ ...prev, [student.id]: raw }));
                             }}
                             className="w-20 px-2.5 py-1.5 rounded-lg bg-background/80 border border-border text-sm font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/80"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Feedback (ไม่บังคับ)"
+                            value={feedbackDrafts[student.id] ?? (submission?.feedback || "")}
+                            onChange={(e) =>
+                              setFeedbackDrafts((prev) => ({ ...prev, [student.id]: e.target.value }))
+                            }
+                            className="w-36 px-2.5 py-1.5 rounded-lg bg-background/80 border border-border text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/80"
                           />
                           <button
                             onClick={() => handleSaveScore(student.id, assignment.maxScore)}
