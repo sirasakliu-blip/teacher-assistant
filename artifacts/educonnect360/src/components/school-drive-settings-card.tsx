@@ -159,7 +159,10 @@ export function SchoolDriveSettingsCard() {
   }
 
   async function handleTestConnection() {
-    if (!schoolId) return;
+    if (!schoolId) {
+      toast({ variant: "destructive", title: "ไม่พบรหัสสถานศึกษา (School ID)" });
+      return;
+    }
     const targetInput = driveFolderUrl.trim() || rootFolderId.trim();
     if (!extractDriveFolderId(targetInput)) {
       toast({
@@ -183,6 +186,11 @@ export function SchoolDriveSettingsCard() {
           driveFolderUrl: targetInput,
         }),
       });
+      if (res.status === 404 || res.status === 405) {
+        throw new Error(
+          "ไม่พบเซิร์ฟเวอร์ API สำหรับทดสอบ Google Drive กรุณาตรวจสอบว่าเปิดใช้งาน Backend API แล้ว",
+        );
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         throw new Error(data.error || "ไม่สามารถเข้าถึงโฟลเดอร์ Google Drive ได้");
@@ -204,6 +212,8 @@ export function SchoolDriveSettingsCard() {
       setTesting(false);
     }
   }
+
+  const previewFolderId = extractDriveFolderId(driveFolderUrl) || rootFolderId;
 
   return (
     <Card className="rounded-2xl border-border bg-card shadow-sm">
@@ -259,9 +269,9 @@ export function SchoolDriveSettingsCard() {
               placeholder="เช่น https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz?usp=sharing"
               className="font-mono text-xs"
             />
-            {rootFolderId && (
+            {previewFolderId && (
               <p className="text-[11px] text-muted-foreground font-mono">
-                รหัสโฟลเดอร์ที่ดึงได้: {rootFolderId}
+                รหัสโฟลเดอร์ที่ดึงได้: {previewFolderId}
               </p>
             )}
           </div>

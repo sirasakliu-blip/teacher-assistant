@@ -25,19 +25,21 @@ function requireSchoolAdmin(req: AdminAuthRequest, res: Response, next: NextFunc
   return next();
 }
 
-function resolveSchoolId(req: AdminAuthRequest): string {
-  return String(
-    req.user?.schoolId ||
-      req.headers["x-school-id"] ||
-      req.body?.schoolId ||
-      req.query?.schoolId ||
-      "",
-  ).trim();
+function resolveSchoolId(req: AdminAuthRequest): { schoolId: string; crossSchool: boolean } {
+  const authSchoolId = String(req.user?.schoolId || req.headers["x-school-id"] || "").trim();
+  const payloadSchoolId = String(req.body?.schoolId || req.query?.schoolId || "").trim();
+  if (authSchoolId && payloadSchoolId && authSchoolId !== payloadSchoolId) {
+    return { schoolId: "", crossSchool: true };
+  }
+  return { schoolId: authSchoolId || payloadSchoolId, crossSchool: false };
 }
 
 router.get("/school/drive-settings", requireSchoolAdmin, async (req: AdminAuthRequest, res) => {
   try {
-    const schoolId = resolveSchoolId(req);
+    const { schoolId, crossSchool } = resolveSchoolId(req);
+    if (crossSchool) {
+      return res.status(403).json({ error: "Forbidden: Cross-school Drive access denied" });
+    }
     if (!schoolId) {
       return res.status(400).json({ error: "schoolId is required" });
     }
@@ -69,7 +71,10 @@ router.get("/school/drive-settings", requireSchoolAdmin, async (req: AdminAuthRe
 
 router.post("/school/drive-settings", requireSchoolAdmin, async (req: AdminAuthRequest, res) => {
   try {
-    const schoolId = resolveSchoolId(req);
+    const { schoolId, crossSchool } = resolveSchoolId(req);
+    if (crossSchool) {
+      return res.status(403).json({ error: "Forbidden: Cross-school Drive access denied" });
+    }
     const schoolName = String(req.body?.schoolName || "School").trim();
     const rawUrlOrId = String(req.body?.driveFolderUrl || req.body?.rootFolderId || "").trim();
 
@@ -152,7 +157,10 @@ router.post("/school/drive-settings", requireSchoolAdmin, async (req: AdminAuthR
 
 router.post("/school/drive-test", requireSchoolAdmin, async (req: AdminAuthRequest, res) => {
   try {
-    const schoolId = resolveSchoolId(req);
+    const { schoolId, crossSchool } = resolveSchoolId(req);
+    if (crossSchool) {
+      return res.status(403).json({ success: false, error: "Forbidden: Cross-school Drive access denied" });
+    }
     if (!schoolId) {
       return res.status(400).json({ success: false, error: "schoolId is required" });
     }
@@ -200,7 +208,10 @@ router.post("/school/drive-test", requireSchoolAdmin, async (req: AdminAuthReque
  */
 router.post("/school/drive-backup", requireSchoolAdmin, async (req: AdminAuthRequest, res) => {
   try {
-    const schoolId = resolveSchoolId(req);
+    const { schoolId, crossSchool } = resolveSchoolId(req);
+    if (crossSchool) {
+      return res.status(403).json({ success: false, error: "Forbidden: Cross-school Drive backup denied" });
+    }
     const rawFileName = String(req.body?.fileName || "").trim();
     const rawSubFolder = String(req.body?.subFolder || "")
       .replace(/[\\/'"]/g, "")

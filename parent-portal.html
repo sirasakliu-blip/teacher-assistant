@@ -524,7 +524,8 @@
           .replace(/&/g, "&amp;")
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;");
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
       }
 
       /* ---------------- Firestore REST Helpers (Real DB Only) ---------------- */
@@ -623,10 +624,10 @@
 
       function matchesBoundGroup(userDoc, group) {
         if (!userDoc || userDoc.role !== "student") return false;
-        if (group.schoolId && userDoc.schoolId && userDoc.schoolId !== group.schoolId) return false;
+        if (group.schoolId && userDoc.schoolId !== group.schoolId) return false;
         const parsed = parseGradeAndClassroom(userDoc.gradeLevel || "");
         if (parsed.grade !== group.grade) return false;
-        if (group.classroom && parsed.classroom && parsed.classroom !== group.classroom) return false;
+        if (group.classroom && parsed.classroom !== group.classroom) return false;
         return true;
       }
 
@@ -814,7 +815,10 @@
         return totalCredits > 0 ? weighted / totalCredits : null;
       }
 
+      let dashboardRenderSeq = 0;
+
       async function renderDashboard() {
+        const currentSeq = ++dashboardRenderSeq;
         if (savedStudents.length === 0) {
           showGate(
             "กรุณากดเข้าลิงก์ผ่านกลุ่ม LINE ประจำชั้นเรียนของบุตรหลานท่าน",
@@ -848,6 +852,10 @@
           fsQueryEq("student_grades", "studentId", student.id).catch(() => []),
           student.studentCode ? fsQueryEq("student_grades", "studentCode", student.studentCode).catch(() => []) : Promise.resolve([])
         ]);
+
+        if (currentSeq !== dashboardRenderSeq || activeStudentId !== student.id) {
+          return;
+        }
 
         // Deduplicate attendance
         const attMap = new Map();

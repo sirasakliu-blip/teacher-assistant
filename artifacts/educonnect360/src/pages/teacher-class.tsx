@@ -52,12 +52,18 @@ export default function TeacherClass() {
   const [markingStudentId, setMarkingStudentId] = useState<string | null>(null);
 
   useEffect(() => {
-    let unsubscribe: (() => void) | undefined;
+    let cancelled = false;
 
     async function load() {
       setLoading(true);
+      setCls(null);
+      setSession(null);
+      setAttendance([]);
+      setRate(null);
+      setStudents([]);
       try {
         const found = await getClassById(classId);
+        if (cancelled) return;
         setCls(found);
         if (found) {
           const [stats, todaySession, studentList] = await Promise.all([
@@ -65,6 +71,7 @@ export default function TeacherClass() {
             getTodaySessionForClass(found.id),
             getClassStudents(found),
           ]);
+          if (cancelled) return;
           setRate(stats);
           setStudents(studentList);
           if (todaySession) {
@@ -72,17 +79,21 @@ export default function TeacherClass() {
           }
         }
       } catch (err) {
-        toast({
-          variant: "destructive",
-          title: "โหลดข้อมูลห้องเรียนไม่สำเร็จ",
-          description: err instanceof Error ? err.message : undefined,
-        });
+        if (!cancelled) {
+          toast({
+            variant: "destructive",
+            title: "โหลดข้อมูลห้องเรียนไม่สำเร็จ",
+            description: err instanceof Error ? err.message : undefined,
+          });
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
     load();
-    return () => unsubscribe?.();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classId]);
 

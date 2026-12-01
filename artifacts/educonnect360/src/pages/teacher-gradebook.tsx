@@ -365,11 +365,13 @@ export default function TeacherGradebook() {
           <div className="flex flex-wrap gap-4 text-xs sm:text-sm pt-4 border-t border-border/40">
             <span className="flex items-center gap-1.5 text-muted-foreground">
               <i className="fa-solid fa-calendar text-primary/70" /> กำหนดส่ง{" "}
-              {new Date(assignment.dueDate + "T00:00:00").toLocaleDateString("th-TH", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
+              {assignment.dueDate && !Number.isNaN(new Date(assignment.dueDate + "T00:00:00").getTime())
+                ? new Date(assignment.dueDate + "T00:00:00").toLocaleDateString("th-TH", {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })
+                : "-"}
             </span>
             <span className="flex items-center gap-1.5 text-muted-foreground">
               <i className="fa-solid fa-star text-amber-500" /> คะแนนเต็ม {assignment.maxScore} คะแนน
@@ -537,7 +539,7 @@ export default function TeacherGradebook() {
                           />
                           <input
                             type="text"
-                            placeholder="Feedback (ไม่บังคับ)"
+                            placeholder="ความเห็นถึงนักเรียน (ไม่บังคับ)"
                             value={feedbackDrafts[student.id] ?? (submission?.feedback || "")}
                             onChange={(e) =>
                               setFeedbackDrafts((prev) => ({ ...prev, [student.id]: e.target.value }))

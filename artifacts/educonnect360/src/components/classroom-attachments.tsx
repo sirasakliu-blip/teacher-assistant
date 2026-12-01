@@ -17,6 +17,8 @@ interface ClassroomAttachmentUploaderProps {
 }
 
 const BLOCKED_VIDEO_EXT_RE = /\.(mp4|mov|avi|mkv|webm|wmv|flv)$/i;
+const ALLOWED_DOC_EXT_RE = /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|jpg|jpeg|png|zip)$/i;
+const ALLOWED_ACCEPT_ATTR = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.zip";
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 export function ClassroomAttachmentUploader({
@@ -46,7 +48,16 @@ export function ClassroomAttachmentUploader({
           variant: "destructive",
           title: "ไม่อนุญาตให้อัปโหลดไฟล์วิดีโอโดยตรง",
           description:
-            "ระบบไม่อนุญาตให้อัปโหลดไฟล์วิดีโอโดยตรง กรุณาเปลี่ยนไปใช้แท็บ 'แนบลิงก์งาน / คลิปวิดีโอ' เพื่อส่งเป็นลิงก์ URL แทนครับ",
+            "ระบบไม่อนุญาตให้อัปโหลดไฟล์วิดีโอโดยตรง กรุณาใช้ปุ่ม 'แนบลิงก์' เพื่อส่งเป็นลิงก์วิดีโอ (URL) แทนครับ",
+        });
+        continue;
+      }
+      if (!ALLOWED_DOC_EXT_RE.test(file.name)) {
+        toast({
+          variant: "destructive",
+          title: `ไฟล์ "${file.name}" ไม่รองรับ`,
+          description:
+            "รองรับเฉพาะไฟล์เอกสารและรูปภาพ (.pdf, .doc, .docx, .xls, .xlsx, .ppt, .pptx, .jpg, .jpeg, .png, .zip) เท่านั้น",
         });
         continue;
       }
@@ -144,6 +155,7 @@ export function ClassroomAttachmentUploader({
           ref={fileInputRef}
           type="file"
           multiple
+          accept={ALLOWED_ACCEPT_ATTR}
           disabled={disabled || Boolean(uploadingName)}
           onChange={(e) => {
             if (e.target.files?.length) {

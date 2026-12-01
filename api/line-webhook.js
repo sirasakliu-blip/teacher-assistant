@@ -70,9 +70,9 @@ function buildGradeQuickReplyMessage(groupId, introText) {
 }
 
 async function saveLineGroupBinding(groupId, grade, classroom = "", schoolId = "") {
-  if (!groupId || !grade) return;
+  if (!groupId || !grade) return false;
   const nowIso = new Date().toISOString();
-  await firestoreSaveDoc("line_groups", groupId, {
+  return firestoreSaveDoc("line_groups", groupId, {
     id: groupId,
     groupId,
     schoolId: schoolId || "",
@@ -781,21 +781,26 @@ async function sendLineReply(replyToken, messages) {
     console.warn("LINE_CHANNEL_ACCESS_TOKEN is not set; reply skipped.");
     return;
   }
-  const url = "https://api.line.me/v2/bot/message/reply";
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`
-    },
-    body: JSON.stringify({
-      replyToken,
-      messages
-    })
-  });
-  if (!res.ok) {
-    const errText = await res.text();
-    console.error("LINE Reply failed:", res.status, errText);
+  try {
+    const url = "https://api.line.me/v2/bot/message/reply";
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`
+      },
+      body: JSON.stringify({
+        replyToken,
+        messages
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      console.error("LINE Reply failed:", res.status, errText);
+    }
+  } catch (err) {
+    console.error("LINE Reply network error:", err);
   }
 }
 async function handler(req, res) {
@@ -810,9 +815,20 @@ async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
   const signature = req.headers["x-line-signature"];
-  const rawBody = typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+  const rawBody = typeof req.body === "string" ? req.body : JSON.stringify(req.body || {});
+  let parsedBody = {};
+  if (typeof req.body === "string") {
+    try {
+      parsedBody = JSON.parse(req.body || "{}");
+    } catch {
+      return res.status(400).json({ error: "Invalid JSON payload" });
+    }
+  } else {
+    parsedBody = req.body || {};
+  }
   if (LINE_CHANNEL_SECRET && signature) {
-    const hash = import_crypto.default.createHmac("sha256", LINE_CHANNEL_SECRET).update(rawBody).digest("base64");
+    const cryptoMod = import_crypto.default || import_crypto;
+    const hash = cryptoMod.createHmac("sha256", LINE_CHANNEL_SECRET).update(rawBody).digest("base64");
     if (hash !== signature) {
       console.warn("Invalid LINE signature");
       return res.status(401).json({ error: "Invalid signature" });
@@ -829,7 +845,7 @@ async function handler(req, res) {
     console.warn("Could not read langmind config from Firestore:", e);
   }
 
-  const events = Array.isArray(req.body?.events) ? req.body.events : [];
+  const events = Array.isArray(parsedBody?.events) ? parsedBody.events : [];
   for (const event of events) {
     if (!event || typeof event !== "object") continue;
     const replyToken = event.replyToken;
@@ -871,8 +887,17 @@ async function handler(req, res) {
               )
             ]);
           } else {
-            await saveLineGroupBinding(groupId, gradeArg, classroomArg);
-            await sendLineReply(replyToken, buildGroupBoundMessages(groupId, gradeArg, classroomArg));
+            const saved = await saveLineGroupBinding(groupId, gradeArg, classroomArg);
+            if (!saved) {
+              await sendLineReply(replyToken, [
+                {
+                  type: "text",
+                  text: "ขออภัยครับ ไม่สามารถบันทึกการตั้งค่ากลุ่ม LINE ลงฐานข้อมูลได้ในขณะนี้ กรุณาลองใหม่อีกครั้งครับ"
+                }
+              ]);
+            } else {
+              await sendLineReply(replyToken, buildGroupBoundMessages(groupId, gradeArg, classroomArg));
+            }
           }
           continue;
         }
@@ -1514,8 +1539,17 @@ async function handler(req, res) {
               }
             ]);
           } else if (targetGrade) {
-            await saveLineGroupBinding(targetGroupId, targetGrade, targetClassroom);
-            await sendLineReply(replyToken, buildGroupBoundMessages(targetGroupId, targetGrade, targetClassroom));
+            const saved = await saveLineGroupBinding(targetGroupId, targetGrade, targetClassroom);
+            if (!saved) {
+              await sendLineReply(replyToken, [
+                {
+                  type: "text",
+                  text: "ขออภัยครับ ไม่สามารถบันทึกการตั้งค่ากลุ่ม LINE ลงฐานข้อมูลได้ในขณะนี้ กรุณาลองใหม่อีกครั้งครับ"
+                }
+              ]);
+            } else {
+              await sendLineReply(replyToken, buildGroupBoundMessages(targetGroupId, targetGrade, targetClassroom));
+            }
           }
           continue;
         }

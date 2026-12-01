@@ -61,7 +61,7 @@ function requireSchoolAdmin(req: AdminAuthRequest, res: Response, next: NextFunc
 router.post("/courses/:courseId/grades/calculate", async (req: AdminAuthRequest, res) => {
   try {
     const role = String(req.user?.role || req.headers["x-user-role"] || "").toLowerCase();
-    if (role && role !== "admin" && role !== "teacher") {
+    if (role !== "admin" && role !== "teacher") {
       return res.status(403).json({ error: "Forbidden: Teacher or Admin role required" });
     }
 
@@ -71,6 +71,15 @@ router.post("/courses/:courseId/grades/calculate", async (req: AdminAuthRequest,
     const academicYear = String(body.academicYear ?? "").trim();
     const semester = String(body.semester ?? "").trim();
     const headerSchoolId = String(req.user?.schoolId || req.headers["x-school-id"] || "").trim();
+    const bodySchoolId = String(body.schoolId ?? "").trim();
+
+    if (headerSchoolId && bodySchoolId && headerSchoolId !== bodySchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school grade access denied" });
+    }
+    const callerSchoolId = headerSchoolId || bodySchoolId;
+    if (!callerSchoolId) {
+      return res.status(400).json({ error: "x-school-id header or schoolId is required" });
+    }
 
     if (!studentId || !academicYear || !semester) {
       return res.status(400).json({
@@ -88,7 +97,7 @@ router.post("/courses/:courseId/grades/calculate", async (req: AdminAuthRequest,
       return res.status(404).json({ error: "Course not found" });
     }
 
-    if (headerSchoolId && course.schoolId !== headerSchoolId) {
+    if (course.schoolId !== callerSchoolId) {
       return res.status(403).json({ error: "Forbidden: Cross-school grade access denied" });
     }
 
@@ -278,9 +287,16 @@ router.post("/courses/:courseId/grades/calculate", async (req: AdminAuthRequest,
 router.get("/students/:studentId/transcript", async (req: AdminAuthRequest, res) => {
   try {
     const studentId = String(req.params.studentId || "").trim();
-    const schoolId = String(
-      req.user?.schoolId || req.headers["x-school-id"] || req.query?.schoolId || "",
-    ).trim();
+    const authSchoolId = String(req.user?.schoolId || req.headers["x-school-id"] || "").trim();
+    const querySchoolId = String(req.query?.schoolId || "").trim();
+
+    if (authSchoolId && querySchoolId && authSchoolId !== querySchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school transcript access denied" });
+    }
+    const schoolId = authSchoolId || querySchoolId;
+    if (!schoolId) {
+      return res.status(400).json({ error: "schoolId is required" });
+    }
 
     const rows = await db
       .select({
@@ -301,12 +317,10 @@ router.get("/students/:studentId/transcript", async (req: AdminAuthRequest, res)
       .from(studentGradesTable)
       .innerJoin(coursesTable, eq(studentGradesTable.courseId, coursesTable.id))
       .where(
-        schoolId
-          ? and(
-              eq(studentGradesTable.studentId, studentId),
-              eq(coursesTable.schoolId, schoolId),
-            )
-          : eq(studentGradesTable.studentId, studentId),
+        and(
+          eq(studentGradesTable.studentId, studentId),
+          eq(coursesTable.schoolId, schoolId),
+        ),
       );
 
     const termMap = new Map<
@@ -382,9 +396,12 @@ router.get("/students/:studentId/transcript", async (req: AdminAuthRequest, res)
 
 router.post("/school/grades/lock", requireSchoolAdmin, async (req: AdminAuthRequest, res) => {
   try {
-    const schoolId = String(
-      req.user?.schoolId || req.headers["x-school-id"] || req.body?.schoolId || "",
-    ).trim();
+    const authSchoolId = String(req.user?.schoolId || req.headers["x-school-id"] || "").trim();
+    const bodySchoolId = String(req.body?.schoolId || "").trim();
+    if (authSchoolId && bodySchoolId && authSchoolId !== bodySchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school grade lock denied" });
+    }
+    const schoolId = authSchoolId || bodySchoolId;
     const academicYear = String(req.body?.academicYear ?? "").trim();
     const semester = String(req.body?.semester ?? "").trim();
     const isLocked = Boolean(req.body?.isLocked ?? true);
@@ -497,9 +514,12 @@ const GRADUATING_BASE_GRADES = new Set(["ป.6", "ม.3", "ม.6", "ปวช.3"
 
 router.post("/school/promote-students", requireSchoolAdmin, async (req: AdminAuthRequest, res) => {
   try {
-    const schoolId = String(
-      req.user?.schoolId || req.headers["x-school-id"] || req.body?.schoolId || "",
-    ).trim();
+    const authSchoolId = String(req.user?.schoolId || req.headers["x-school-id"] || "").trim();
+    const bodySchoolId = String(req.body?.schoolId || "").trim();
+    if (authSchoolId && bodySchoolId && authSchoolId !== bodySchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school promotion denied" });
+    }
+    const schoolId = authSchoolId || bodySchoolId;
     const academicYear = String(req.body?.academicYear ?? "").trim();
     const excludeStudentIds = new Set<string>(
       Array.isArray(req.body?.excludeStudentIds)
@@ -580,7 +600,10 @@ router.post("/school/promote-students", requireSchoolAdmin, async (req: AdminAut
       return {
         promotedCount: promotions.filter((p) => p.status === "promoted").length,
         graduatedCount: promotions.filter((p) => p.status.startsWith("graduated")).length,
-        heldCount: promotions.filter((p) => p.status.startsWith("held")).length,
+        incompleteCount: promotions.filter((p) => p.status === "incomplete_curriculum").length,
+        heldCount: promotions.filter(
+          (p) => p.status === "held" || p.status === "incomplete_curriculum",
+        ).length,
         failingStudentIds: Array.from(failingStudentIds),
         promotions,
       };

@@ -95,12 +95,24 @@ function parseMultipartInMemory(body: Buffer, contentType: string): ParsedMultip
       const headersRaw = part.subarray(0, sepIdx).toString("utf8");
       const contentBuf = part.subarray(sepIdx + 4);
       const nameMatch = headersRaw.match(/name="([^"]+)"/i);
+      const filenameStarMatch = headersRaw.match(/filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i);
       const filenameMatch = headersRaw.match(/filename="([^"]*)"/i);
       const typeMatch = headersRaw.match(/content-type:\s*([^\r\n]+)/i);
 
-      if (filenameMatch && filenameMatch[1] && !file) {
+      let decodedFilename = "";
+      if (filenameStarMatch?.[1]) {
+        try {
+          decodedFilename = decodeURIComponent(filenameStarMatch[1].trim());
+        } catch {
+          decodedFilename = filenameStarMatch[1].trim();
+        }
+      } else if (filenameMatch?.[1]) {
+        decodedFilename = filenameMatch[1];
+      }
+
+      if (decodedFilename && !file) {
         file = {
-          fileName: filenameMatch[1],
+          fileName: decodedFilename,
           mimeType: typeMatch ? typeMatch[1].trim() : "application/octet-stream",
           buffer: contentBuf,
         };
@@ -150,7 +162,7 @@ async function resolveCourseAcademicPeriod(
 router.post("/assignments", async (req, res) => {
   try {
     const role = String(req.headers["x-user-role"] || "").toLowerCase();
-    if (role && role !== "admin" && role !== "teacher") {
+    if (role !== "admin" && role !== "teacher") {
       return res.status(403).json({ error: "Forbidden: Teacher or Admin role required" });
     }
 
@@ -164,11 +176,21 @@ router.post("/assignments", async (req, res) => {
       maxScore,
       academicYear,
       semester,
+      schoolId,
     } = req.body ?? {};
     const resolvedCourseId = String(courseId ?? "").trim();
     const resolvedCourseCode = String(courseCode ?? "").trim();
     const resolvedTitle = String(title ?? "").trim();
     const headerSchoolId = String(req.headers["x-school-id"] || "").trim();
+    const bodySchoolId = String(schoolId ?? "").trim();
+    const callerSchoolId = headerSchoolId || bodySchoolId;
+
+    if (headerSchoolId && bodySchoolId && headerSchoolId !== bodySchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school assignment creation denied" });
+    }
+    if (!callerSchoolId) {
+      return res.status(400).json({ error: "x-school-id header or schoolId is required" });
+    }
 
     if (!resolvedCourseId || !resolvedTitle) {
       return res.status(400).json({ error: "courseId and title are required" });
@@ -197,7 +219,7 @@ router.post("/assignments", async (req, res) => {
       return res.status(404).json({ error: "Parent course not found" });
     }
 
-    if (headerSchoolId && course.schoolId !== headerSchoolId) {
+    if (course.schoolId !== callerSchoolId) {
       return res.status(403).json({ error: "Forbidden: Cross-school assignment creation denied" });
     }
 
@@ -280,13 +302,14 @@ function isValidHttpUrl(value: string): boolean {
 router.post("/assignments/:assignmentId/submissions", async (req, res) => {
   try {
     const role = String(req.headers["x-user-role"] || "").toLowerCase();
-    if (role && role !== "student" && role !== "teacher" && role !== "admin") {
+    if (role !== "student" && role !== "teacher" && role !== "admin") {
       return res.status(403).json({ error: "Forbidden: Student, Teacher, or Admin role required" });
     }
-    const { assignmentId } = req.params;
+    const assignmentId = String(req.params.assignmentId || "").trim();
     const contentType = String(req.headers["content-type"] || "");
 
     let studentId = "";
+    let payloadSchoolId = "";
     let studentCode: string | null = null;
     let studentFirstName: string | null = null;
     let studentLastName: string | null = null;
@@ -301,9 +324,19 @@ router.post("/assignments/:assignmentId/submissions", async (req, res) => {
     let mimeType = "application/octet-stream";
 
     if (contentType.toLowerCase().startsWith("multipart/form-data")) {
-      const rawBody = await readRawBodyBuffer(req, MAX_SUBMISSION_FILE_BYTES + 1024 * 1024);
+      let rawBody: Buffer;
+      try {
+        rawBody = await readRawBodyBuffer(req, MAX_SUBMISSION_FILE_BYTES + 1024 * 1024);
+      } catch (sizeErr) {
+        const msg = sizeErr instanceof Error ? sizeErr.message : "";
+        if (/exceeds maximum/i.test(msg)) {
+          return res.status(400).json({ error: "ขนาดไฟล์เกินกำหนด (สูงสุดไม่เกิน 15 MB)" });
+        }
+        throw sizeErr;
+      }
       const parsed = parseMultipartInMemory(rawBody, contentType);
       studentId = String(parsed.fields.studentId || "").trim();
+      payloadSchoolId = String(parsed.fields.schoolId || "").trim();
       studentCode = parsed.fields.studentCode ? String(parsed.fields.studentCode).trim() : null;
       studentFirstName = parsed.fields.studentFirstName
         ? String(parsed.fields.studentFirstName).trim()
@@ -334,6 +367,7 @@ router.post("/assignments/:assignmentId/submissions", async (req, res) => {
     } else {
       const body = req.body ?? {};
       studentId = String(body.studentId ?? "").trim();
+      payloadSchoolId = String(body.schoolId ?? "").trim();
       studentCode = body.studentCode ? String(body.studentCode).trim() : null;
       studentFirstName = body.studentFirstName ? String(body.studentFirstName).trim() : null;
       studentLastName = body.studentLastName ? String(body.studentLastName).trim() : null;
@@ -358,6 +392,15 @@ router.post("/assignments/:assignmentId/submissions", async (req, res) => {
 
     if (!studentId) {
       return res.status(400).json({ error: "studentId is required" });
+    }
+
+    const headerSchoolId = String(req.headers["x-school-id"] || "").trim();
+    if (headerSchoolId && payloadSchoolId && headerSchoolId !== payloadSchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school submission denied" });
+    }
+    const callerSchoolId = headerSchoolId || payloadSchoolId;
+    if (!callerSchoolId) {
+      return res.status(400).json({ error: "x-school-id header or schoolId is required" });
     }
 
     // Validate file upload constraints (strictly block video files & enforce 15 MB limit)
@@ -385,6 +428,20 @@ router.post("/assignments/:assignmentId/submissions", async (req, res) => {
       });
     }
 
+    const isLinkSubmission =
+      requestedType === "link" || (!fileBuffer && Boolean(externalLink));
+
+    if (isLinkSubmission && !externalLink) {
+      return res.status(400).json({
+        error: "กรุณาระบุลิงก์งานหรือคลิปวิดีโอ (URL) ก่อนส่งงาน",
+      });
+    }
+    if (!isLinkSubmission && !fileBuffer && !content) {
+      return res.status(400).json({
+        error: "กรุณาแนบไฟล์เอกสาร รูปภาพ หรือระบุรายละเอียดงานก่อนส่งงาน",
+      });
+    }
+
     const [row] = await db
       .select({
         assignmentId: assignmentsTable.id,
@@ -406,16 +463,13 @@ router.post("/assignments/:assignmentId/submissions", async (req, res) => {
       return res.status(404).json({ error: "Assignment not found" });
     }
 
-    const headerSchoolId = String(req.headers["x-school-id"] || "").trim();
-    if (headerSchoolId && row.schoolId !== headerSchoolId) {
+    if (row.schoolId !== callerSchoolId) {
       return res.status(403).json({ error: "Forbidden: Cross-school submission denied" });
     }
 
     let driveFileId: string | null = null;
     let driveFileUrl: string | null = null;
     let fileUrl: string | null = null;
-    const isLinkSubmission =
-      requestedType === "link" || (!fileBuffer && Boolean(externalLink));
 
     if (!isLinkSubmission && fileBuffer && fileName) {
       const period = await resolveCourseAcademicPeriod(

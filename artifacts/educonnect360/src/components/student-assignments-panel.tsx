@@ -160,12 +160,18 @@ function SubmitAssignmentModal({
 }) {
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const existingLink =
+    existing?.externalLink ||
+    existing?.attachments?.find((a) => a.kind === "link")?.url ||
+    "";
   const [submitTab, setSubmitTab] = useState<"file" | "link">(
-    existing?.submissionType === "link" || existing?.externalLink ? "link" : "file",
+    existing?.submissionType === "link" || Boolean(existingLink) ? "link" : "file",
   );
   const [content, setContent] = useState(existing?.content ?? "");
-  const [attachments, setAttachments] = useState<AttachmentFile[]>(existing?.attachments ?? []);
-  const [externalLink, setExternalLink] = useState(existing?.externalLink ?? "");
+  const [attachments, setAttachments] = useState<AttachmentFile[]>(
+    (existing?.attachments ?? []).filter((a) => a.kind !== "link"),
+  );
+  const [externalLink, setExternalLink] = useState(existingLink);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [videoAlertMsg, setVideoAlertMsg] = useState("");
@@ -290,7 +296,8 @@ function SubmitAssignmentModal({
       return;
     }
 
-    if (!content.trim() && attachments.length === 0) {
+    const fileOnlyAttachments = attachments.filter((a) => a.kind !== "link");
+    if (!content.trim() && fileOnlyAttachments.length === 0) {
       toast({ variant: "destructive", title: "กรุณาพิมพ์คำตอบหรือแนบไฟล์งานก่อนส่ง" });
       return;
     }
@@ -304,9 +311,9 @@ function SubmitAssignmentModal({
         dueDate: assignment.dueDate,
         submissionType: "file",
         content: content.trim() || null,
-        fileName: attachments[0]?.name ?? null,
+        fileName: fileOnlyAttachments[0]?.name ?? null,
         externalLink: null,
-        attachments,
+        attachments: fileOnlyAttachments,
       });
       toast({ title: "ส่งงานสำเร็จ" });
       onSubmitted();
@@ -500,10 +507,10 @@ function SubmitAssignmentModal({
 
         <button
           onClick={handleSubmit}
-          disabled={submitting}
+          disabled={submitting || uploadingFile}
           className="w-full py-3.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-all shadow-lg shadow-primary/25 disabled:opacity-60 flex items-center justify-center gap-2"
         >
-          {submitting ? <i className="fa-solid fa-circle-notch fa-spin" /> : "ส่งงาน"}
+          {submitting || uploadingFile ? <i className="fa-solid fa-circle-notch fa-spin" /> : "ส่งงาน"}
         </button>
       </div>
     </div>

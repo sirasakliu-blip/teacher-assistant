@@ -41,15 +41,27 @@ async function callAppsScriptDrive(payload: Record<string, unknown>): Promise<Ap
   if (!scriptUrl) {
     throw new Error("APPS_SCRIPT_DRIVE_URL environment variable is not configured");
   }
+  if (!secret) {
+    throw new Error("APPS_SCRIPT_DRIVE_SECRET environment variable is not configured");
+  }
 
-  const res = await fetch(scriptUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      token: secret,
-      ...payload,
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(scriptUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: secret,
+        ...payload,
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (err) {
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      throw new Error("การเชื่อมต่อ Google Apps Script หมดเวลา กรุณาลองใหม่อีกครั้ง");
+    }
+    throw err;
+  }
 
   const rawText = await res.text().catch(() => "");
   let data: AppsScriptResponse = {};

@@ -69,7 +69,11 @@ export function CourseGradebookTab({
   const [saving, setSaving] = useState(false);
 
   const weightSum = Number(formativeWeight) + Number(midtermWeight) + Number(finalWeight);
-  const isWeightValid = Math.abs(weightSum - 100) < 0.01;
+  const isWeightValid =
+    formativeWeight >= 0 &&
+    midtermWeight >= 0 &&
+    finalWeight >= 0 &&
+    Math.abs(weightSum - 100) < 0.01;
 
   // Load saved config & student grades for selected academicYear & semester
   useEffect(() => {
@@ -101,6 +105,9 @@ export function CourseGradebookTab({
             setFinalWeight(Number(cfg.finalWeight ?? 15));
             setIsLocked(Boolean(cfg.isLocked));
           } else if (!cancelled) {
+            setFormativeWeight(70);
+            setMidtermWeight(15);
+            setFinalWeight(15);
             setIsLocked(false);
           }
 
@@ -450,7 +457,7 @@ export function CourseGradebookTab({
                   max={100}
                   disabled={isLocked}
                   value={formativeWeight}
-                  onChange={(e) => setFormativeWeight(Number(e.target.value) || 0)}
+                  onChange={(e) => setFormativeWeight(clamp(Number(e.target.value) || 0, 100))}
                   className="h-9 text-center font-mono font-bold"
                 />
               </div>
@@ -464,7 +471,7 @@ export function CourseGradebookTab({
                   max={100}
                   disabled={isLocked}
                   value={midtermWeight}
-                  onChange={(e) => setMidtermWeight(Number(e.target.value) || 0)}
+                  onChange={(e) => setMidtermWeight(clamp(Number(e.target.value) || 0, 100))}
                   className="h-9 text-center font-mono font-bold"
                 />
               </div>
@@ -478,7 +485,7 @@ export function CourseGradebookTab({
                   max={100}
                   disabled={isLocked}
                   value={finalWeight}
-                  onChange={(e) => setFinalWeight(Number(e.target.value) || 0)}
+                  onChange={(e) => setFinalWeight(clamp(Number(e.target.value) || 0, 100))}
                   className="h-9 text-center font-mono font-bold"
                 />
               </div>
@@ -507,7 +514,7 @@ export function CourseGradebookTab({
 
               <Button
                 type="button"
-                disabled={isLocked || saving || !isWeightValid}
+                disabled={isLocked || saving || !isWeightValid || students.length === 0}
                 onClick={handleSaveAllGrades}
               >
                 <i className={`fa-solid ${saving ? "fa-circle-notch fa-spin" : "fa-floppy-disk"} mr-1.5`} />

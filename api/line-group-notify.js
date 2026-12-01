@@ -69,7 +69,7 @@ function buildFlexMessage(payload) {
   if (title) {
     bodyContents.push({
       type: "text",
-      text: title,
+      text: String(title).slice(0, 300),
       weight: "bold",
       size: "md",
       color: "#0f172a",
@@ -81,7 +81,7 @@ function buildFlexMessage(payload) {
   if (content) {
     bodyContents.push({
       type: "text",
-      text: content.slice(0, 1200),
+      text: String(content).slice(0, 1200),
       size: "sm",
       color: "#334155",
       wrap: true,
@@ -226,6 +226,7 @@ module.exports = async function handler(req, res) {
         to: groupId,
         messages: [flexMessage],
       }),
+      signal: AbortSignal.timeout(15000),
     });
 
     if (!lineRes.ok) {
