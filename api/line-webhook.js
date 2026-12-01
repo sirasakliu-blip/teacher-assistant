@@ -43,6 +43,115 @@ function getLiffUrl(tab = "", extraParams = {}) {
   }
   return `${WEB_BASE_URL.replace(/\/$/, "")}/parent-liff${queryString}`;
 }
+
+function getScopedParentPortalUrl(groupId) {
+  const base = WEB_BASE_URL.replace(/\/$/, "");
+  return `${base}/parent-portal.html?groupId=${encodeURIComponent(groupId)}`;
+}
+
+function buildGradeQuickReplyMessage(groupId, introText) {
+  const grades = ["ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6"];
+  return {
+    type: "text",
+    text: introText,
+    quickReply: {
+      items: grades.map((grade) => ({
+        type: "action",
+        action: {
+          type: "postback",
+          label: `ตั้งค่ากลุ่ม ${grade}`,
+          data: `action=bind_group_grade&groupId=${encodeURIComponent(groupId || "")}&grade=${encodeURIComponent(grade)}`,
+          displayText: `/ตั้งค่ากลุ่ม ${grade}`
+        }
+      }))
+    }
+  };
+}
+
+async function saveLineGroupBinding(groupId, grade, classroom = "", schoolId = "") {
+  if (!groupId || !grade) return;
+  const nowIso = new Date().toISOString();
+  await firestoreSaveDoc("line_groups", groupId, {
+    id: groupId,
+    groupId,
+    schoolId: schoolId || "",
+    grade,
+    classroom: classroom || "",
+    updatedAt: nowIso
+  });
+}
+
+function buildGroupBoundMessages(groupId, grade, classroom = "") {
+  const roomLabel = classroom ? `${grade}/${classroom}` : grade;
+  const portalUrl = getScopedParentPortalUrl(groupId);
+  return [
+    {
+      type: "text",
+      text: `✅ ตั้งค่ากลุ่ม LINE ประจำชั้น ${roomLabel} เรียบร้อยแล้วครับ\n\nผู้ปกครองสามารถกดลิงก์ด้านล่างเพื่อค้นหาและดูข้อมูลบุตรหลานในชั้น ${roomLabel} ได้ทันที:\n${portalUrl}`
+    },
+    {
+      type: "flex",
+      altText: `เปิดระบบผู้ปกครอง ชั้น ${roomLabel}`,
+      contents: {
+        type: "bubble",
+        header: {
+          type: "box",
+          layout: "vertical",
+          backgroundColor: "#065f46",
+          paddingAll: "18px",
+          contents: [
+            {
+              type: "text",
+              text: `ระบบผู้ปกครอง ชั้น ${roomLabel}`,
+              weight: "bold",
+              size: "lg",
+              color: "#ffffff"
+            },
+            {
+              type: "text",
+              text: "สำหรับผู้ปกครองในกลุ่ม LINE ประจำชั้นนี้เท่านั้น",
+              size: "xs",
+              color: "#a7f3d0",
+              margin: "xs"
+            }
+          ]
+        },
+        body: {
+          type: "box",
+          layout: "vertical",
+          paddingAll: "16px",
+          contents: [
+            {
+              type: "text",
+              text: `กดปุ่มด้านล่างเพื่อเลือกชื่อบุตรหลานในชั้น ${roomLabel} และดูการเข้าเรียนกับผลการเรียนได้ทันทีครับ`,
+              wrap: true,
+              size: "md",
+              color: "#1e293b"
+            }
+          ]
+        },
+        footer: {
+          type: "box",
+          layout: "vertical",
+          paddingAll: "14px",
+          contents: [
+            {
+              type: "button",
+              style: "primary",
+              color: "#059669",
+              height: "md",
+              action: {
+                type: "uri",
+                label: `เปิดระบบผู้ปกครอง (${roomLabel})`,
+                uri: portalUrl
+              }
+            }
+          ]
+        }
+      }
+    }
+  ];
+}
 function normalizeThaiSearchQuery(input) {
   const cleanText = (input || "").trim().replace(/\s+/g, " ");
   const isNumeric = /^\d+$/.test(cleanText);
@@ -726,10 +835,10 @@ async function handler(req, res) {
     if (event.type === "join") {
       try {
         await sendLineReply(replyToken, [
-          {
-            type: "text",
-            text: `สวัสดีครับทุกคนในกลุ่ม! ยินดีที่ได้เข้าร่วมกลุ่มครับ\n\nหากคุณครูต้องการตั้งค่าแจ้งเตือนประกาศ/การบ้านเข้ากลุ่มนี้ ให้นำ Group ID ด้านล่างไปใส่ในหน้าตั้งค่ากลุ่ม LINE ของรายวิชาได้เลยครับ:\n\nGroup ID:\n${groupId || "(ไม่พบรหัสกลุ่ม)"}\n\n(หรือพิมพ์คำว่า "รหัสกลุ่ม" ในแชทนี้เมื่อต้องการดูรหัสอีกครั้ง)`
-          }
+          buildGradeQuickReplyMessage(
+            groupId,
+            `สวัสดีครับทุกคนในกลุ่ม! ยินดีที่ได้เข้าร่วมกลุ่มครับ\n\nกรุณาแตะเลือกระดับชั้นของกลุ่ม LINE นี้ด้านล่าง (หรือพิมพ์ /ตั้งค่ากลุ่ม ม.1) เพื่อสร้างลิงก์ระบบผู้ปกครองเฉพาะชั้นเรียนนี้ครับ`
+          )
         ]);
         if (langmindEndpoint) {
           await forwardToLangMind(req.headers, { destination: req.body?.destination, events: [event] }, langmindEndpoint);
@@ -742,6 +851,23 @@ async function handler(req, res) {
     try {
       if (event.type === "message" && event.message?.type === "text") {
         const text = (event.message.text || "").trim();
+        if (isGroup && /^\/ตั้งค่ากลุ่ม(?:\s+(.+))?$/i.test(text)) {
+          const setupMatch = text.match(/^\/ตั้งค่ากลุ่ม(?:\s+([^\s/]+)(?:\/([^\s]+))?)?$/i);
+          const gradeArg = setupMatch && setupMatch[1] ? setupMatch[1].trim() : "";
+          const classroomArg = setupMatch && setupMatch[2] ? setupMatch[2].trim() : "";
+          if (!gradeArg) {
+            await sendLineReply(replyToken, [
+              buildGradeQuickReplyMessage(
+                groupId,
+                "กรุณาแตะเลือกระดับชั้นที่ต้องการผูกกับกลุ่ม LINE นี้ด้านล่างครับ:"
+              )
+            ]);
+          } else {
+            await saveLineGroupBinding(groupId, gradeArg, classroomArg);
+            await sendLineReply(replyToken, buildGroupBoundMessages(groupId, gradeArg, classroomArg));
+          }
+          continue;
+        }
         if (isGroup && /^(รหัสกลุ่ม|ดูรหัสกลุ่ม|groupid|group\s*id|\/groupid|\/id)$/i.test(text)) {
           await sendLineReply(replyToken, [
             {
@@ -1367,6 +1493,17 @@ async function handler(req, res) {
         }
       } else if (event.type === "postback") {
         const data = event.postback?.data || "";
+        if (data.includes("action=bind_group_grade")) {
+          const pbParams = new URLSearchParams(data);
+          const targetGroupId = pbParams.get("groupId") || groupId || "";
+          const targetGrade = (pbParams.get("grade") || "").trim();
+          const targetClassroom = (pbParams.get("classroom") || "").trim();
+          if (targetGroupId && targetGrade) {
+            await saveLineGroupBinding(targetGroupId, targetGrade, targetClassroom);
+            await sendLineReply(replyToken, buildGroupBoundMessages(targetGroupId, targetGrade, targetClassroom));
+          }
+          continue;
+        }
         const match = data.match(/studentId=([^&]+)/);
         const sId = match ? match[1] : data;
         if (sId) {

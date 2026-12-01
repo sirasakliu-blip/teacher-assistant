@@ -260,9 +260,9 @@ export default function ParentLiff() {
           setActiveTab(tabParam);
         }
 
-        // Ensure Firebase Auth session exists so Firestore rules allow reads
+        // Ensure Firebase Auth session exists before Firestore reads
         if (auth && !auth.currentUser) {
-          signInAnonymously(auth).catch((e) => console.warn("Anonymous auth for LIFF:", e));
+          await signInAnonymously(auth).catch((e) => console.warn("Anonymous auth for LIFF:", e));
         }
 
         // Initialize LIFF

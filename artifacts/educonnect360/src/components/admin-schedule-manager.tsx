@@ -11,12 +11,12 @@ import {
 import { useToast } from "@/hooks/use-toast";
 
 const GRADES = [
-  { key: "ม.1", label: "มัธยมศึกษาปีที่ 1 (ม.1)", sub: "ม.ต้น ปี 1" },
-  { key: "ม.2", label: "มัธยมศึกษาปีที่ 2 (ม.2)", sub: "ม.ต้น ปี 2" },
-  { key: "ม.3", label: "มัธยมศึกษาปีที่ 3 (ม.3)", sub: "ม.ต้น ปี 3" },
-  { key: "ม.4", label: "มัธยมศึกษาปีที่ 4 (ม.4)", sub: "ม.ปลาย ปี 1 (วิทย์-คณิต / ทั่วไป)" },
-  { key: "ม.5", label: "มัธยมศึกษาปีที่ 5 (ม.5)", sub: "ม.ปลาย ปี 2" },
-  { key: "ม.6", label: "มัธยมศึกษาปีที่ 6 (ม.6)", sub: "ม.ปลาย ปี 3 (เตรียมสอบ TCAS)" },
+  { key: "ม.1", label: "มัธยมศึกษาปีที่ 1 (ม.1)" },
+  { key: "ม.2", label: "มัธยมศึกษาปีที่ 2 (ม.2)" },
+  { key: "ม.3", label: "มัธยมศึกษาปีที่ 3 (ม.3)" },
+  { key: "ม.4", label: "มัธยมศึกษาปีที่ 4 (ม.4)" },
+  { key: "ม.5", label: "มัธยมศึกษาปีที่ 5 (ม.5)" },
+  { key: "ม.6", label: "มัธยมศึกษาปีที่ 6 (ม.6)" },
 ];
 
 const DAYS: Array<{ key: DayOfWeek; thai: string; short: string }> = [
@@ -348,16 +348,13 @@ export function AdminScheduleManager() {
                       setSelectedGrade(g.key);
                       setCustomRoom("");
                     }}
-                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                    className={`p-3 rounded-xl border text-center transition cursor-pointer ${
                       isSelected
                         ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                         : "bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200"
                     }`}
                   >
                     <div className="font-bold text-sm">{g.key}</div>
-                    <div className={`text-[10px] truncate mt-0.5 ${isSelected ? "text-emerald-100" : "text-slate-500"}`}>
-                      {g.sub}
-                    </div>
                   </button>
                 );
               })}

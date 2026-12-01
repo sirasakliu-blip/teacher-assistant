@@ -34,6 +34,8 @@ function Router() {
       <Route path="/admin-verify-email" component={AdminVerifyEmail} />
       <Route path="/parent-view" component={ParentView} />
       <Route path="/parent-liff" component={ParentLiff} />
+      <Route path="/parent-portal.html" component={ParentLiff} />
+      <Route path="/parent.html" component={ParentLiff} />
 
       <Route path="/teacher">
         <ProtectedRoute role="teacher">
