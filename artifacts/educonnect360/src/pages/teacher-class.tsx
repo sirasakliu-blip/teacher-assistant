@@ -21,6 +21,7 @@ import { TeacherAssignmentsPanel } from "@/components/assignments-panel";
 import { ClassLineConfigModal } from "@/components/class-line-config-modal";
 import { CourseGradebookTab } from "@/components/course-gradebook-tab";
 import { AdvisorHomeroomPanel } from "@/components/advisor-homeroom-panel";
+import { AdvisorGradesOverviewTab } from "@/components/advisor-grades-overview-tab";
 import type { Attendance, AttendanceStatus, Class, ClassSession } from "@/types";
 
 type TabId = "overview" | "assignments" | "grades";
@@ -392,33 +393,49 @@ export default function TeacherClass() {
           <p className="text-muted-foreground mt-1">{cls.gradeLevel}</p>
         </div>
 
-        <div className="flex items-center gap-1 mb-8 glass-panel rounded-xl p-1.5 w-fit">
-          {(
-            [
-              { id: "overview" as const, label: "ภาพรวม", icon: "fa-chart-line" },
-              { id: "assignments" as const, label: "การบ้าน", icon: "fa-file-pen" },
-              { id: "grades" as const, label: "ตัดเกรด / ผลการเรียน", icon: "fa-award" },
-            ]
-          ).map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition-all ${
-                tab === t.id ? "bg-primary text-primary-foreground shadow-md shadow-primary/20" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <i className={`fa-solid ${t.icon}`} /> {t.label}
-            </button>
-          ))}
-        </div>
+        {(() => {
+          const isHomeroomClass =
+            cls.name.startsWith("ห้องเรียน ") || cls.name.startsWith("ห้องเรียนประจำชั้น");
+          const tabList = isHomeroomClass
+            ? [
+                { id: "overview" as const, label: "ภาพรวม (โฮมรูม & รายคาบ)", icon: "fa-chart-line" },
+                { id: "grades" as const, label: "ดูผลการเรียน (0 / ร / มส / มผ.)", icon: "fa-award" },
+              ]
+            : [
+                { id: "overview" as const, label: "ภาพรวม", icon: "fa-chart-line" },
+                { id: "assignments" as const, label: "การบ้าน", icon: "fa-file-pen" },
+                { id: "grades" as const, label: "ตัดเกรด / ผลการเรียน", icon: "fa-award" },
+              ];
+          return (
+            <>
+              <div className="flex items-center gap-1 mb-8 glass-panel rounded-xl p-1.5 w-fit">
+                {tabList.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setTab(t.id)}
+                    className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+                      tab === t.id ? "bg-primary text-primary-foreground shadow-md shadow-primary/20" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <i className={`fa-solid ${t.icon}`} /> {t.label}
+                  </button>
+                ))}
+              </div>
 
-        {tab === "assignments" && profile && (
-          <TeacherAssignmentsPanel cls={cls} teacherId={profile.id} />
-        )}
+              {tab === "assignments" && !isHomeroomClass && profile && (
+                <TeacherAssignmentsPanel cls={cls} teacherId={profile.id} />
+              )}
 
-        {tab === "grades" && (
-          <CourseGradebookTab cls={cls} students={students} />
-        )}
+              {tab === "grades" && (
+                isHomeroomClass ? (
+                  <AdvisorGradesOverviewTab cls={cls} students={students} />
+                ) : (
+                  <CourseGradebookTab cls={cls} students={students} />
+                )
+              )}
+            </>
+          );
+        })()}
 
         {tab === "overview" && (
         <>

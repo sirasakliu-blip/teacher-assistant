@@ -15,6 +15,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import {
   batchSetAllAttendance,
+  getAllSchoolClasses,
   getAllTeachers,
   getClassSchedule,
   getOrCreateTodaySession,
@@ -111,8 +112,16 @@ export function AdvisorHomeroomPanel({
   const [selectedSubTeacherId, setSelectedSubTeacherId] = useState("");
   const [savingSub, setSavingSub] = useState(false);
 
-  // Period-by-period daily overview state
-  const [dayPeriods, setDayPeriods] = useState<ScheduleItem[]>([]);
+  // Period-by-period daily overview state (from both timetable & actual subject teacher check-ins)
+  const [subjectColumns, setSubjectColumns] = useState<
+    Array<{
+      key: string;
+      headerTop: string;
+      subjectName: string;
+      teacherName?: string;
+      classId?: string;
+    }>
+  >([]);
   const [dayAttendanceRows, setDayAttendanceRows] = useState<Attendance[]>([]);
   const [loadingPeriods, setLoadingPeriods] = useState(false);
 
@@ -162,7 +171,7 @@ export function AdvisorHomeroomPanel({
     };
   }, [cls.id, cls.teacherId, profile?.schoolId, todayIso]);
 
-  // Load period-by-period schedule & all attendance records for selectedDate
+  // Load period-by-period schedule & actual subject teacher attendance records for selectedDate
   useEffect(() => {
     let cancelled = false;
     async function loadPeriodMatrix() {
@@ -170,7 +179,13 @@ export function AdvisorHomeroomPanel({
       try {
         const dayKey = getDayOfWeekFromIso(selectedDate);
         const roomKey = cls.gradeLevel || cls.name.replace(/^ห้องเรียน(ประจำชั้น)?\s*/, "").trim();
-        const allSched = await getClassSchedule(roomKey, undefined, profile?.schoolId);
+
+        const [allSched, schoolClassesList] = await Promise.all([
+          getClassSchedule(roomKey, undefined, profile?.schoolId),
+          getAllSchoolClasses(profile?.schoolId).catch(() => [] as Class[]),
+        ]);
+
+        const classById = new Map(schoolClassesList.map((c) => [c.id, c]));
         const filteredPeriods = allSched
           .filter((item) => item.day === dayKey)
           .sort((a, b) => a.period - b.period);
@@ -188,8 +203,51 @@ export function AdvisorHomeroomPanel({
           }
         }
 
+        // Build columns from scheduled periods + any subject class that actually checked attendance on selectedDate
+        const cols: Array<{
+          key: string;
+          headerTop: string;
+          subjectName: string;
+          teacherName?: string;
+          classId?: string;
+        }> = [];
+        const coveredClassIds = new Set<string>([cls.id]);
+
+        for (const p of filteredPeriods) {
+          const matchedClass = schoolClassesList.find(
+            (c) =>
+              c.id !== cls.id &&
+              (c.name === p.subjectName ||
+                c.name.includes(p.subjectName) ||
+                p.subjectName.includes(c.name)),
+          );
+          if (matchedClass) coveredClassIds.add(matchedClass.id);
+          cols.push({
+            key: `sched-${p.id}`,
+            headerTop: `คาบ ${p.period}`,
+            subjectName: p.subjectName,
+            teacherName: p.teacherName || matchedClass?.teacherName,
+            classId: matchedClass?.id,
+          });
+        }
+
+        // Append every subject class that teachers checked attendance for on selectedDate
+        const checkedSubjectClassIds = Array.from(
+          new Set(attRows.map((a) => a.classId).filter((cid) => cid && !coveredClassIds.has(cid))),
+        );
+        checkedSubjectClassIds.forEach((cid, idx) => {
+          const info = classById.get(cid);
+          cols.push({
+            key: `checked-${cid}`,
+            headerTop: cols.length === 0 ? `วิชาที่ ${idx + 1}` : "รายวิชา",
+            subjectName: info?.name || "รายวิชาที่เช็กชื่อ",
+            teacherName: info?.teacherName,
+            classId: cid,
+          });
+        });
+
         if (!cancelled) {
-          setDayPeriods(filteredPeriods);
+          setSubjectColumns(cols);
           setDayAttendanceRows(attRows);
         }
       } finally {
@@ -200,7 +258,7 @@ export function AdvisorHomeroomPanel({
     return () => {
       cancelled = true;
     };
-  }, [cls.gradeLevel, cls.name, profile?.schoolId, selectedDate, students, attendance]);
+  }, [cls.id, cls.gradeLevel, cls.name, profile?.schoolId, selectedDate, students, attendance]);
 
   const attendanceByStudent = useMemo(() => {
     const map = new Map<string, Attendance>();
@@ -572,17 +630,22 @@ export function AdvisorHomeroomPanel({
                 <tr>
                   <th className="py-2.5 px-3 font-bold">นักเรียน</th>
                   <th className="py-2.5 px-2 text-center font-bold whitespace-nowrap">โฮมรูม</th>
-                  {dayPeriods.length === 0 ? (
+                  {subjectColumns.length === 0 ? (
                     <th className="py-2.5 px-3 text-center font-normal text-muted-foreground">
-                      (ยังไม่ได้ตั้งตารางเรียนของวันนี้)
+                      (ยังไม่มีรายวิชาเช็กชื่อในวันนี้)
                     </th>
                   ) : (
-                    dayPeriods.map((p) => (
-                      <th key={p.id} className="py-2.5 px-2 text-center font-bold whitespace-nowrap">
-                        <div>คาบ {p.period}</div>
-                        <div className="text-[10px] font-normal text-muted-foreground truncate max-w-[90px]">
-                          {p.subjectName}
+                    subjectColumns.map((col) => (
+                      <th key={col.key} className="py-2.5 px-2 text-center font-bold whitespace-nowrap">
+                        <div>{col.headerTop}</div>
+                        <div className="text-[11px] font-semibold text-foreground truncate max-w-[110px]">
+                          {col.subjectName}
                         </div>
+                        {col.teacherName && (
+                          <div className="text-[10px] font-normal text-muted-foreground truncate max-w-[110px]">
+                            {col.teacherName}
+                          </div>
+                        )}
                       </th>
                     ))
                   )}
@@ -616,17 +679,19 @@ export function AdvisorHomeroomPanel({
                           <span className="text-muted-foreground">-</span>
                         )}
                       </td>
-                      {dayPeriods.length === 0 ? (
+                      {subjectColumns.length === 0 ? (
                         <td className="py-2.5 px-3 text-center text-muted-foreground">-</td>
                       ) : (
-                        dayPeriods.map((p) => {
-                          const periodRec = dayAttendanceRows.find(
-                            (a) =>
-                              (a.studentId === stu.id || a.studentId === stu.studentId) &&
-                              a.classId !== cls.id,
-                          );
+                        subjectColumns.map((col) => {
+                          const periodRec = col.classId
+                            ? dayAttendanceRows.find(
+                                (a) =>
+                                  (a.studentId === stu.id || a.studentId === stu.studentId) &&
+                                  a.classId === col.classId,
+                              )
+                            : undefined;
                           return (
-                            <td key={p.id} className="py-2.5 px-2 text-center">
+                            <td key={col.key} className="py-2.5 px-2 text-center">
                               {periodRec ? (
                                 <span
                                   className={`inline-block px-2 py-0.5 rounded-md border text-[11px] font-bold ${
