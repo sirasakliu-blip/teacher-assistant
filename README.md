@@ -1,39 +1,54 @@
 # EduConnect360 — ระบบผู้ช่วยครูและบริหารจัดการสถานศึกษา (Teacher Assistant LMS)
 
-แพลตฟอร์มบริหารจัดการห้องเรียนและสื่อสารกับผู้ปกครองสำหรับสถานศึกษาไทย รองรับการใช้งานแบบ **แยกข้อมูลอิสระรายโรงเรียน (Multi-School Isolation)** ครบทั้ง 4 บทบาท (**ผู้ดูแลระบบสถานศึกษา, ครูผู้สอน/ครูที่ปรึกษา, นักเรียน, ผู้ปกครองผ่าน LINE LIFF**)
+แพลตฟอร์มบริหารจัดการห้องเรียน การส่งงาน การตัดเกรด และสื่อสารกับผู้ปกครองสำหรับสถานศึกษาไทย รองรับการใช้งานแบบ **แยกข้อมูลอิสระรายโรงเรียน (Multi-School Isolation)** ครบทั้ง 4 บทบาท (**ผู้ดูแลระบบสถานศึกษา, ครูผู้สอน/ครูที่ปรึกษา, นักเรียน, ผู้ปกครองผ่าน LINE LIFF**)
 
 ---
 
 ## จุดเด่นและฟีเจอร์หลัก (Core Features)
 
-- **ระบบแยกสถานศึกษาอิสระ (Multi-School Isolation) และโครงสร้างระดับชั้นตามสังกัด**: แยกฐานข้อมูลโรงเรียนตามสังกัด (**สพม. / สพฐ., สพป., สอศ., สช., กทม.**) พร้อมปุ่ม `+ เพิ่มห้อง / กำหนดจำนวนห้อง` พิมพ์จำนวนห้องเพื่อสร้างห้องเรียนอัตโนมัติ (เช่น `ม.1/1–ม.1/10`) และแบ่งหน้าตารางรายชื่อผู้ใช้งาน (Pagination) รองรับนักเรียน 300+ คนโดยไม่ค้าง
-- **โหมดครูที่ปรึกษา (เช็กชื่อเข้าแถว 07:30–08:30 น.) และครูเช็กชื่อแทนรายวัน**: แยกแท็บ **ตารางสอนของฉัน** และ **ตารางเรียนห้องที่ปรึกษา** ชัดเจน ในห้องที่ปรึกษาครูติ๊กเช็กชื่อเข้าแถวเองได้โดยไม่ต้องใช้ QR Code (เปิดทุกวันเวลา `07:30 – 08:30 น.`), กด **ส่งแจ้งเตือนเข้าไลน์กลุ่ม** เพื่อส่งสรุปการเข้าแถวเข้ากลุ่ม LINE ห้องที่ปรึกษาได้ทันที, ดูสรุปการเข้าเรียนรายคาบจากที่ครูประจำวิชาเช็กจริงตั้งแต่คาบแรกจนคาบสุดท้าย, ดูผลการเรียนทุกวิชาแบบอ่านอย่างเดียว (เห็นเกรดและรายวิชาที่ติด `0 / ร / มส / มผ.` โดยไม่มีแท็บการบ้านในห้องที่ปรึกษา), และมอบหมายครูท่านอื่นเช็กชื่อแทนรายวัน พร้อมแจ้งเตือนและเก็บสถิติให้แอดมินรีเซ็ตได้
-- **ระบบตัดเกรด 8 ระดับ (4–0, ร, มส) และเลื่อนชั้นตามเกณฑ์การศึกษาไทย**: คำนวณคะแนนเก็บ/กลางภาค/ปลายภาค, GPA/GPAX และใบแสดงผลการเรียน (Transcript) พร้อมระบบล็อกเกรดโดยแอดมิน — ชั้นปกติเลื่อนชั้นตามระบบไม่มีซ้ำชั้นโดยแสดงวิชาที่ติดค้าง ส่วนชั้นจบช่วงชั้น (`ป.6, ม.3, ม.6, ปวช.3, ปวส.2`) หากติด `0 / ร / มส` จะถูกย้ายไปกลุ่ม **นักเรียนตกค้าง / ไม่จบหลักสูตรตามเกณฑ์** แยกออกจากนักเรียนรุ่นถัดไปเพื่อไม่ให้ปนในห้องที่ปรึกษาใหม่ จนกว่าจะแก้ไขครบและกด **อนุมัติจบหลักสูตร** แสดงแจ้งเตือนทั้งฝั่งแอดมิน ครูที่ปรึกษา และผู้ปกครอง
-- **ระบบผู้ปกครองผ่านกลุ่ม LINE (Senior-Friendly · ไม่ต้องล็อกอิน · เปิดได้เฉพาะในแอป LINE)**: ครูผูกกลุ่ม LINE ประจำชั้นด้วยคำสั่ง `/ตั้งค่ากลุ่ม` หรือปุ่ม Quick Reply เพื่อสร้างลิงก์เฉพาะชั้นเรียน (`?groupId=...`) ผู้ปกครองและผู้สูงอายุใช้งานได้ทันทีด้วยตัวอักษรขนาดใหญ่ (18–22px+) ไม่ต้องจำรหัสผ่าน ดูการเข้าเรียนและผลการเรียนย้อนหลังทุกปีการศึกษา/ภาคเรียน พร้อมแจ้งเตือน `0 / ร / มส`
-- **สำรองข้อมูลอัตโนมัติลง Google Drive (`.csv` / `.txt`) ก่อนรีเซ็ตทุกครั้ง**: ทุกครั้งที่แอดมินกดรีเซ็ตสถิติ ล้างตารางเรียน/ตารางสอน หรือรีเซ็ตโทเค็น ระบบจะแปลงข้อมูลเป็นไฟล์ `.csv` ขนาดเล็ก (UTF-8 เปิดใน Excel/Google Sheets ได้ทันที ประหยัดพื้นที่ Google Drive 15 GB) เก็บไว้ในโฟลเดอร์ `Backups` อัตโนมัติป้องกันการกดพลาด (หากยังไม่เชื่อม Drive จะดาวน์โหลดไฟล์สำรองลงเครื่องให้อัตโนมัติ)
-- **สั่งการบ้าน ตรวจงาน และให้คะแนนสไตล์ Google Classroom**: อัปโหลดไฟล์จริง (PDF, Word, Excel, PowerPoint, รูปภาพ, ZIP สูงสุด 15 MB) พร้อมแนบลิงก์ Google Drive / YouTube ครูพิมพ์คะแนนและ **Feedback / ความเห็นถึงนักเรียน** ได้ทันทีแม้เด็กไม่ได้ส่งไฟล์ผ่านเว็บ (กรณีไม่มีโทรศัพท์หรือส่งงานกับครูโดยตรง) พร้อมระบบป้องกันการกรอกเกินคะแนนเต็ม รวมถึงนำเข้า/ส่งออกคะแนนผ่าน Excel
-- **บอทกลุ่ม LINE แยกรายวิชา (Per-Class LINE Group Bot)** และ **ผู้ช่วยสอน AI ประจำ 4 ฝ่ายบริหารงาน** (ฝ่ายบริหารงานวิชาการ, งบประมาณ, บุคคล, ทั่วไป)
-- **ระบบใบลาเรียนมาตรฐานราชการ (TH Sarabun PSK)**
+- **ระบบแยกสถานศึกษาอิสระ (Multi-School Isolation) และโครงสร้างระดับชั้นตามสังกัด**: แยกฐานข้อมูลโรงเรียนตามสังกัด (**สพม. / สพฐ., สพป., สอศ., สช., กทม.**) พร้อมปุ่ม `+ เพิ่มห้อง / กำหนดจำนวนห้อง` สร้างห้องเรียนอัตโนมัติ (เช่น `ม.1/1–ม.1/10`) และระบบแบ่งหน้าตารางผู้ใช้งาน (Pagination) รองรับนักเรียน 300+ คนได้อย่างลื่นไหล
+- **เชื่อมต่อ Google Drive ของโรงเรียนด้วยลิงก์โฟลเดอร์เดียว (ผ่าน Google Apps Script)**: ไม่ต้องสร้างหรืออัปโหลด Service Account JSON — แอดมินเพียงแชร์โฟลเดอร์หลักของโรงเรียนเป็น **"ทุกคนที่มีลิงก์ → ผู้แก้ไข (Editor)"** แล้วนำลิงก์มาวาง ระบบจะจัดการให้อัตโนมัติทั้งหมด:
+  - สร้างโฟลเดอร์รายวิชาอัตโนมัติพร้อมคำนำหน้าปีการศึกษาและภาคเรียนในรูปแบบ **`[YYYY-S]`** (เช่น `[2569-1] ว21101 วิชาการออกแบบและเทคโนโลยี`)
+  - เปลี่ยนชื่อไฟล์ส่งงานของนักเรียนอัตโนมัติเป็น **`[YYYY-S]_[รหัสนักเรียน]_[ชื่อ]-[นามสกุล]_[ชื่อไฟล์เดิม]`** (เช่น `[2569-1]_65001_สมชาย-ใจดี_ใบงานที่1.pdf`)
+  - **ฟื้นฟูโฟลเดอร์อัตโนมัติเมื่อรีเซ็ต Drive**: หากแอดมินเปลี่ยนหรือรีเซ็ตลิงก์โฟลเดอร์หลัก ระบบจะล้างอ้างอิงโฟลเดอร์เก่าและสร้างโฟลเดอร์ `[YYYY-S]` ใหม่ใต้โฟลเดอร์หลักปัจจุบันให้อัตโนมัติเมื่อมีการสร้างงานหรือส่งงาน
+- **สั่งการบ้าน ตรวจงาน และส่งงานแบบแยก 2 โหมด (บล็อกไฟล์วิดีโอตรง + รองรับส่งลิงก์)**:
+  - **แท็บ 1 — อัปโหลดไฟล์เอกสาร / รูปภาพ**: รองรับเฉพาะไฟล์เอกสารและรูปภาพ (`.pdf, .doc, .docx, .xls, .xlsx, .ppt, .pptx, .jpg, .jpeg, .png, .zip`) ขนาดไม่เกิน **15 MB** และ **บล็อกการอัปโหลดไฟล์วิดีโอโดยตรง** (`video/*`, `.mp4, .mov, .avi, .mkv, .webm, .wmv, .flv`) ทั้งฝั่งหน้าเว็บและ API พร้อมข้อความแนะนำให้ส่งเป็นลิงก์แทน
+  - **แท็บ 2 — แนบลิงก์งาน / คลิปวิดีโอ (URL)**: นักเรียนส่งลิงก์ YouTube, Google Drive ส่วนตัว หรือ Canva ได้โดยตรงโดยไม่เปลืองพื้นที่ Drive โรงเรียน และครูสามารถกดปุ่ม **"เปิดดูลิงก์งาน / คลิปวิดีโอ"** ได้ทันทีจากหน้าตรวจงาน
+  - ครูกรอกคะแนนและ **Feedback / ความเห็นถึงนักเรียน** ได้ทันทีแม้เด็กไม่ได้ส่งไฟล์ผ่านเว็บ พร้อมระบบป้องกันกรอกเกินคะแนนเต็ม และนำเข้า/ส่งออกคะแนนผ่าน Excel
+- **โหมดครูที่ปรึกษา (เช็กชื่อเข้าแถว 07:30–08:30 น.) และครูเช็กชื่อแทนรายวัน**: แยกแท็บ **ตารางสอนของฉัน** และ **ตารางเรียนห้องที่ปรึกษา** ชัดเจน ครูที่ปรึกษาติ๊กเช็กชื่อเข้าแถวเองได้ (เปิด `07:30 – 08:30 น.`), ส่งสรุปการเข้าแถวเข้ากลุ่ม LINE ห้องที่ปรึกษาได้ทันที, ดูสรุปการเข้าเรียนรายคาบจริง, ดูผลการเรียนทุกวิชาแบบอ่านอย่างเดียว (เห็นรายวิชาที่ติด `0 / ร / มส / มผ.` พร้อมจำนวนวิชาและระดับชั้นที่ติด), และมอบหมายครูเช็กชื่อแทนรายวันพร้อมเก็บสถิติให้แอดมินติดตามและรีเซ็ตได้
+- **ระบบตัดเกรด 8 ระดับ (4–0, ร, มส) และเลื่อนชั้นตามเกณฑ์การศึกษาไทย**: คำนวณคะแนนเก็บ/กลางภาค/ปลายภาค, GPA/GPAX และใบแสดงผลการเรียน (Transcript) พร้อมระบบล็อกเกรดโดยแอดมิน — แสดงรายละเอียดรายวิชาที่ติดค้าง จำนวนวิชาทั้งหมด และชั้นปีที่ติด (เช่น ติดตอน ม.4) ชั้นปกติเลื่อนชั้นตามระบบโดยแสดงวิชาที่ติดค้าง ส่วนชั้นจบช่วงชั้น (`ป.6, ม.3, ม.6, ปวช.3, ปวส.2`) ที่ติด `0 / ร / มส` จะถูกแยกไปกลุ่ม **นักเรียนตกค้าง / ไม่จบหลักสูตรตามเกณฑ์** ไม่ปนกับรุ่นถัดไปจนกว่าจะแก้ครบและกด **อนุมัติจบหลักสูตร**
+- **ระบบผู้ปกครองผ่านกลุ่ม LINE (Senior-Friendly · ไม่ต้องล็อกอิน · เปิดเฉพาะในแอป LINE)**: ครูผูกกลุ่ม LINE ประจำชั้นด้วยคำสั่ง `/ตั้งค่ากลุ่ม` เพื่อสร้างลิงก์เฉพาะชั้นเรียน ผู้ปกครองและผู้สูงอายุใช้งานได้ทันทีด้วยตัวอักษรขนาดใหญ่ (18–22px+) ดูการเข้าเรียน ผลการเรียนย้อนหลังทุกปีการศึกษา/ภาคเรียน และรายวิชาที่ติด `0 / ร / มส`
+- **สำรองข้อมูลอัตโนมัติลง Google Drive (`.csv` / `.txt`) ก่อนรีเซ็ตทุกครั้ง**: ทุกครั้งที่แอดมินรีเซ็ตสถิติ ล้างตารางเรียน/ตารางสอน หรือรีเซ็ตโทเค็น ระบบจะสำรองข้อมูลเป็นไฟล์ `.csv` (UTF-8) ลงโฟลเดอร์ `Backups/` ใน Google Drive อัตโนมัติ (หากยังไม่เชื่อม Drive จะดาวน์โหลดลงเครื่องแทน)
+- **บอทกลุ่ม LINE แยกรายวิชา (Per-Class LINE Group Bot)**, **ผู้ช่วยสอน AI ประจำ 4 ฝ่ายบริหารงาน** และ **ระบบใบลาเรียนมาตรฐานราชการ (TH Sarabun PSK)**
 
 ---
 
 ## คู่มือการใช้งานระบบเบื้องต้น (User Guide)
 
 ### 1. สำหรับผู้ดูแลระบบสถานศึกษา (Admin)
-- **ตั้งค่าระดับชั้นและจำนวนห้อง**: เข้าแท็บ **จัดการห้องเรียน & ครูที่ปรึกษา** หรือ **จัดการตารางเรียน** กดปุ่ม `+ เพิ่มห้อง / กำหนดจำนวนห้อง` แล้วพิมพ์จำนวนห้อง (เช่น `8`) ระบบจะสร้าง `ม.1/1` ถึง `ม.1/8` ให้อัตโนมัติ
-- **จัดการเกรดและเลื่อนชั้น**: เข้าแท็บ **จัดการเกรด & เลื่อนชั้น** เพื่อล็อก/ปลดล็อกการส่งเกรด, ตรวจสอบรายชื่อนักเรียนที่ติด `0 / ร / มส`, ดำเนินการเลื่อนชั้น/จบช่วงชั้น และจัดการกลุ่ม **นักเรียนตกค้าง / ไม่จบหลักสูตรตามเกณฑ์** แยกต่างหากไม่ปนกับรุ่นถัดไป (พร้อมปุ่มอนุมัติจบหลักสูตรเมื่อแก้ครบแล้ว)
-- **ติดตามและรีเซ็ตสถิติครูเช็กชื่อแทน**: ดูแจ้งเตือนด้านบนหน้าแผงควบคุมว่าครูท่านใดเช็กชื่อเข้าแถวแทนครูที่ปรึกษาท่านใด เมื่อกด **รีเซ็ตสถิติ** ระบบจะสำรองประวัติทั้งหมดเป็นไฟล์ `.csv` ลง Google Drive (`Backups/`) ให้ก่อนเสมอ
-- **เชื่อมต่อพื้นที่เก็บข้อมูล Google Drive**: เข้าแท็บ **พื้นที่เก็บข้อมูล (Drive)** สร้างโฟลเดอร์ใน Google Drive ของโรงเรียน -> แชร์สิทธิ์ **ทุกคนที่มีลิงก์ (Anyone with the link) → ผู้แก้ไข (Editor)** -> นำลิงก์มาวาง แล้วกดทดสอบและบันทึก (เชื่อมต่อผ่าน Google Apps Script โดยไม่ต้องใช้ Service Account JSON)
+- **เชื่อมต่อ Google Drive ของโรงเรียน**: เข้าแท็บ **พื้นที่เก็บข้อมูล (Drive)**
+  1. สร้างโฟลเดอร์หลักใน Google Drive ของโรงเรียน
+  2. คลิกขวาที่โฟลเดอร์ → แชร์ (Share) → ตั้งค่าเป็น **"ทุกคนที่มีลิงก์ (Anyone with the link)"** สิทธิ์ **"ผู้แก้ไข (Editor)"**
+  3. นำลิงก์โฟลเดอร์มาวางในช่อง **"ลิงก์โฟลเดอร์หลัก Google Drive ของโรงเรียน"** แล้วกด **ทดสอบการเชื่อมต่อ** และ **บันทึกการตั้งค่า**
+- **ตั้งค่าระดับชั้นและจำนวนห้อง**: เข้าแท็บ **จัดการห้องเรียน & ครูที่ปรึกษา** หรือ **จัดการตารางเรียน** กดปุ่ม `+ เพิ่มห้อง / กำหนดจำนวนห้อง` เพื่อสร้างห้องเรียนอัตโนมัติ
+- **จัดการเกรดและเลื่อนชั้น**: เข้าแท็บ **จัดการเกรด & เลื่อนชั้น** เพื่อล็อก/ปลดล็อกเกรด ตรวจสอบนักเรียนที่ติด `0 / ร / มส` (พร้อมระบุชื่อวิชา จำนวนวิชา และชั้นปีที่ติด) ดำเนินการเลื่อนชั้น/จบช่วงชั้น และจัดการกลุ่ม **นักเรียนตกค้าง / ไม่จบหลักสูตรตามเกณฑ์**
+- **ติดตามและรีเซ็ตสถิติครูเช็กชื่อแทน**: ดูแจ้งเตือนครูเช็กชื่อแทนด้านบนแดชบอร์ด เมื่อกด **รีเซ็ตสถิติ** ระบบจะสำรองข้อมูลเป็น `.csv` ลง `Backups/` ใน Google Drive ให้อัตโนมัติ
 
 ### 2. สำหรับครูผู้สอนและครูที่ปรึกษา (Teacher)
-- **ตารางสอนของฉัน vs ห้องที่ปรึกษา**: สลับแท็บด้านบนเพื่อดูเฉพาะห้องรายวิชาที่สอน หรือดูตารางเรียนและห้องที่ปรึกษาที่รับผิดชอบ
-- **เช็กชื่อเข้าแถว (07:30–08:30 น.) และดูผลเรียนห้องที่ปรึกษา**: กดเข้าห้องที่ปรึกษาเพื่อติ๊กสถานะเข้าแถวเอง (ไม่มี QR Code), กด **ตั้งค่ากลุ่ม LINE ห้องที่ปรึกษา** แล้วกด **ส่งแจ้งเตือนเข้าไลน์กลุ่ม** เพื่อรายงานยอดมาเข้าแถว/สาย/ลา/ขาด, ดูตารางการเข้าเรียนรายคาบจากที่ครูประจำวิชาเช็กชื่อจริงในวันนั้น, มอบหมายครูท่านอื่นเช็กชื่อแทนเฉพาะวันนั้นได้ และสลับไปแท็บ **ดูผลการเรียน (0 / ร / มส / มผ.)** เพื่อติดตามรายวิชาที่นักเรียนติดค้างแบบอ่านอย่างเดียว
-- **ตั้งค่ากลุ่ม LINE ผู้ปกครองประจำชั้น**: เชิญบอทเข้ากลุ่ม LINE ประจำชั้น หรือพิมพ์ `/ตั้งค่ากลุ่ม ม.1` (หรือแตะปุ่ม Quick Reply) บอทจะส่งลิงก์พอร์ทัลผู้ปกครองเฉพาะชั้นเรียนนั้นให้ทันที
+- **ตารางสอนของฉัน vs ห้องที่ปรึกษา**: สลับแท็บเพื่อจัดการรายวิชาที่สอน หรือดูแลห้องที่ปรึกษา
+- **เช็กชื่อเข้าแถว (07:30–08:30 น.) และติดตามผลการเรียน**: ติ๊กเช็กชื่อเข้าแถว ส่งแจ้งเตือนเข้ากลุ่ม LINE ห้องที่ปรึกษา ดูสรุปการเข้าเรียนรายคาบ มอบหมายครูเช็กชื่อแทนรายวัน และสลับดูแท็บ **ดูผลการเรียน (0 / ร / มส / มผ.)** แบบอ่านอย่างเดียว
+- **ตรวจงานและให้คะแนน**: ตรวจสอบทั้งไฟล์ส่งงานเอกสาร/รูปภาพ และกดปุ่ม **"เปิดดูลิงก์งาน / คลิปวิดีโอ"** สำหรับงานที่ส่งเป็น URL พร้อมกรอกคะแนนและข้อเสนอแนะได้ทันที
+- **ตั้งค่ากลุ่ม LINE ผู้ปกครองประจำชั้น**: เชิญบอทเข้ากลุ่ม LINE ประจำชั้นแล้วพิมพ์ `/ตั้งค่ากลุ่ม ม.1` (หรือแตะ Quick Reply) เพื่อรับลิงก์พอร์ทัลผู้ปกครองประจำชั้น
 
-### 3. สำหรับผู้ปกครอง (Parent via LINE)
-- กดลิงก์ที่ครูส่งในกลุ่ม LINE ประจำชั้นเรียน (**เปิดได้เฉพาะในแอป LINE เท่านั้น** และ **ไม่ต้องล็อกอิน**)
-- พิมพ์ชื่อจริงหรือนามสกุลบุตรหลานเพื่อเลือกบันทึกไว้ในเครื่อง (หากมีบุตรหลานหลายคนอยู่คนละชั้น สามารถกดลิงก์จากกลุ่ม LINE ของแต่ละชั้นเพื่อเพิ่มรายชื่อและสลับดูด้านบนได้ทันที)
-- ดูสถานะการเข้าเรียน, ประวัติผลการเรียนทุกปีการศึกษาและทุกภาคเรียน (`ภาคเรียนที่ 1` และ `ภาคเรียนที่ 2`), GPA/GPAX และการแจ้งเตือนรายวิชาที่ติด `0 / ร / มส` ได้ตลอดเวลา
+### 3. สำหรับนักเรียน (Student)
+- ดูตารางเรียน เช็กชื่อเข้าเรียน ยื่นใบลาเรียนออนไลน์ และส่งการบ้านได้ 2 รูปแบบ:
+  - **อัปโหลดไฟล์เอกสาร / รูปภาพ** (สูงสุด 15 MB, ไม่อนุญาตไฟล์วิดีโอโดยตรง)
+  - **แนบลิงก์งาน / คลิปวิดีโอ** (วาง URL จาก YouTube, Google Drive ส่วนตัว หรือ Canva ที่เปิดสิทธิ์ให้ครูดูได้)
+
+### 4. สำหรับผู้ปกครอง (Parent via LINE)
+- กดลิงก์ที่ครูส่งในกลุ่ม LINE ประจำชั้น (**เปิดได้เฉพาะในแอป LINE และไม่ต้องล็อกอิน**)
+- พิมพ์ชื่อจริงหรือนามสกุลบุตรหลานเพื่อบันทึกไว้ในเครื่อง (รองรับบุตรหลานหลายคน)
+- ดูการเข้าเรียน ประวัติผลการเรียนทุกปีการศึกษา/ภาคเรียน GPA/GPAX และการแจ้งเตือนวิชาที่ติด `0 / ร / มส`
 
 ---
 
@@ -53,18 +68,21 @@ flowchart TD
         LIFF["LINE LIFF Parent Portal\n(/parent-liff)"]
     end
 
-    subgraph Serverless["Vercel Serverless Functions (/api)"]
-        WH["/api/line-webhook\n(LINE OA Bot, Group ID, Dual-Engine)"]
-        PUSH["/api/line-group-notify\n(Per-Class LINE Group Flex Push)"]
+    subgraph Backend["Backend APIs"]
+        API["Express API Server (artifacts/api-server)\n(Courses, Assignments, Submissions, Grades, School Drive)"]
+        WH["Vercel Serverless (/api)\n(line-webhook, line-group-notify)"]
     end
 
-    subgraph Firebase["Firebase Backend Services"]
+    subgraph Data["Databases & Storage"]
         AUTH["Firebase Authentication\n(Google OAuth + Email/Password)"]
         FS["Cloud Firestore\n(Multi-School Data & Security Rules)"]
-        ST["Firebase Cloud Storage\n(Classroom Files & Worksheets)"]
+        PG["PostgreSQL + Drizzle ORM\n(Schools, Courses, Assignments, Submissions, Grades)"]
+        ST["Firebase Cloud Storage\n(Classroom Attachments)"]
     end
 
     subgraph External["External Integrations"]
+        GAS["Google Apps Script Web App\n(APPS_SCRIPT_DRIVE_URL)"]
+        GD["School Google Drive\n([YYYY-S] Folders, Student Files, Backups)"]
         LINE["LINE Messaging API\n(Reply / Push / Flex Message)"]
         LM["LangMind AI & Per-School AI Agents\n(4 ฝ่ายบริหารงาน)"]
     end
@@ -76,14 +94,18 @@ flowchart TD
     UI --> AUTH
     UI --> FS
     UI --> ST
-    UI --> PUSH
+    UI --> API
+    UI --> WH
     UI --> LM
     LIFF --> FS
+
+    API --> PG
+    API --> GAS
+    GAS --> GD
 
     LINE <--> WH
     WH --> FS
     WH --> LM
-    PUSH --> LINE
 ```
 
 ---
@@ -107,7 +129,7 @@ teacher-assistant/
 │
 ├── artifacts/
 │   ├── educonnect360/                        # แอปพลิเคชันเว็บหลัก (React + Vite SPA)
-│   │   ├── index.html                        # HTML หลัก, โหลดฟอนต์ IBM Plex Sans Thai + Sarabun และ LINE LIFF SDK
+│   │   ├── index.html                        # HTML หลัก, ฟอนต์ IBM Plex Sans Thai + Sarabun และ LINE LIFF SDK
 │   │   ├── package.json                      # Dependencies ฝั่ง Frontend
 │   │   ├── vite.config.ts                    # การตั้งค่า Vite Build & Alias (@/)
 │   │   ├── public/                           # ไฟล์ Static (favicon, parent-portal, robots.txt)
@@ -116,78 +138,47 @@ teacher-assistant/
 │   │       ├── App.tsx                       # โครงสร้าง Route ทั้งหมด (Wouter + ProtectedRoute)
 │   │       ├── index.css                     # Design System Tokens (Light/Dark Mode, Typography, Elevation)
 │   │       ├── types.ts                      # TypeScript Domain Types ทั้งระบบ
-│   │       │
-│   │       ├── contexts/
-│   │       │   └── AuthContext.tsx           # จัดการ Auth, Multi-School Registration & Staff Duplicate Check
-│   │       │
+│   │       ├── contexts/AuthContext.tsx      # จัดการ Auth, Multi-School Registration & Staff Duplicate Check
 │   │       ├── pages/                        # หน้าจอหลักแยกตามบทบาทผู้ใช้
-│   │       │   ├── home.tsx                  # หน้าแรกและทางเข้าสู่ระบบแยก 4 บทบาท
-│   │       │   ├── login.tsx                 # เข้าสู่ระบบครู/แอดมิน/นักเรียน (รองรับรหัสนักเรียนแยกโรงเรียน)
-│   │       │   ├── register.tsx              # ลงทะเบียนครูด้วยรหัสเชิญ + ระบุพิกัดสถานศึกษา
-│   │       │   ├── admin-register.tsx        # ลงทะเบียนผู้ดูแลระบบสถานศึกษา
-│   │       │   ├── admin-verify-email.tsx    # หน้ายืนยันอีเมลผู้ดูแลระบบ
-│   │       │   ├── admin-dashboard.tsx       # แผงควบคุมแอดมิน 9 แท็บ (รหัสเชิญ, สิทธิ์, ผู้ใช้, ตาราง, ห้องเรียนแยกครู, Excel, AI, Drive, เกรด & เลื่อนชั้น)
+│   │       │   ├── home.tsx / login.tsx / register.tsx / admin-register.tsx / admin-verify-email.tsx
+│   │       │   ├── admin-dashboard.tsx       # แผงควบคุมแอดมิน (รหัสเชิญ, สิทธิ์, ผู้ใช้, ตาราง, ห้องเรียน, Excel, AI, Drive, เกรด & เลื่อนชั้น)
 │   │       │   ├── teacher-home.tsx          # แดชบอร์ดครู แยกแท็บตารางสอน/ห้องที่ปรึกษา และแจ้งเตือนเด็กติด 0/ร/มส
-│   │       │   ├── teacher-class.tsx         # หน้าจัดการรายวิชาและห้องที่ปรึกษา (QR/Kiosk สำหรับวิชาสอน, โฮมรูม & ดูผลเรียนสำหรับที่ปรึกษา)
-│   │       │   ├── teacher-gradebook.tsx     # สมุดคะแนน ตรวจไฟล์งานนักเรียน และนำเข้า/ส่งออก Excel
+│   │       │   ├── teacher-class.tsx         # หน้าจัดการรายวิชาและห้องที่ปรึกษา
+│   │       │   ├── teacher-gradebook.tsx     # สมุดคะแนน ตรวจไฟล์/ลิงก์งานนักเรียน และนำเข้า/ส่งออก Excel
 │   │       │   ├── teacher-ai-assistant.tsx  # ผู้ช่วยสอน AI ประจำฝ่ายบริหารงาน (4 ฝ่าย + ฝ่ายที่โรงเรียนเพิ่มเอง)
 │   │       │   ├── teacher-leave-requests.tsx# หน้าอนุมัติและพิมพ์หนังสือใบลาของนักเรียน
-│   │       │   ├── student-home.tsx          # แดชบอร์ดนักเรียน ตารางเรียน และหนังสือใบลา
-│   │       │   ├── student-class.tsx         # หน้าเข้าเรียน สแกนเช็คชื่อ และส่งงาน/แนบไฟล์
-│   │       │   ├── parent-portal.tsx         # พอร์ทัลผู้ปกครองบนเว็บ
-│   │       │   ├── parent-liff.tsx           # สมุดพกออนไลน์ผู้ปกครองใน LINE LIFF
-│   │       │   ├── parent-view.tsx           # หน้าดูข้อมูลบุตรหลานด้วยลิงก์โทเค็น
-│   │       │   └── not-found.tsx             # หน้า 404
-│   │       │
+│   │       │   ├── student-home.tsx / student-class.tsx
+│   │       │   ├── parent-portal.tsx / parent-liff.tsx / parent-view.tsx
+│   │       │   └── not-found.tsx
 │   │       ├── components/                   # คอมโพเนนต์ฟีเจอร์และ Modal
-│   │       │   ├── teacher-nav.tsx           # แถบนำทางหลัก, Mobile Drawer และ Light/Dark Theme Toggle
-│   │       │   ├── protected-route.tsx       # ตัวตรวจสอบสิทธิ์การเข้าถึงหน้าตาม Role
-│   │       │   ├── create-class-modal.tsx    # Modal สร้างห้องเรียนรายวิชา
-│   │       │   ├── class-line-config-modal.tsx   # Modal ตั้งค่าบอท LINE Token & Group ID ประจำรายวิชา + ปุ่มทดสอบส่ง
-│   │       │   ├── classroom-attachments.tsx # คอมโพเนนต์อัปโหลดไฟล์/ลิงก์แบบ Google Classroom
-│   │       │   ├── assignments-panel.tsx     # จัดการสั่งการบ้าน แนบไฟล์ และแจ้งเตือนกลุ่ม LINE
-│   │       │   ├── student-assignments-panel.tsx # หน้านักเรียนดาวน์โหลดใบงานและอัปโหลดไฟล์ส่งงานจริง
-│   │       │   ├── create-announcement-modal.tsx # สร้างประกาศเฉพาะห้องที่ปรึกษา/วิชา/คาบสอนจริง + ส่งเข้ากลุ่ม LINE
-│   │       │   ├── student-schedule-panel.tsx    # ตารางสอนครูและตารางเรียนนักเรียน (รายวัน/ทั้งสัปดาห์ 8 คาบ)
-│   │       │   ├── admin-schedule-manager.tsx    # จัดการตารางเรียนตามสังกัด (พร้อมปุ่มกำหนดจำนวนห้อง) และตารางสอนครูรายบุคคล
-│   │       │   ├── school-ai-agents-manager.tsx  # จัดการ/แก้ไข/เพิ่มฝ่ายงาน AI แยกตามโรงเรียน
-│   │       │   ├── risk-table.tsx            # ตารางวิเคราะห์นักเรียนกลุ่มเสี่ยง
-│   │       │   ├── leave-request-modal.tsx   # แบบฟอร์มยื่นใบลาเรียน
-│   │       │   ├── leave-document-modal.tsx  # พรีวิวและพิมพ์หนังสือใบลามาตรฐาน TH Sarabun PSK
-│   │       │   ├── teacher-profile-modal.tsx # แก้ไขข้อมูลติดต่อครู ห้องที่ปรึกษา และกลุ่ม LINE ห้องที่ปรึกษา
-│   │       │   ├── advisor-homeroom-panel.tsx    # เช็กชื่อเข้าแถว (07:30–08:30 น. ไม่มี QR), ส่งแจ้งเตือนไลน์กลุ่ม, สรุปรายคาบ และมอบหมายครูแทนรายวัน
-│   │       │   ├── advisor-grades-overview-tab.tsx # ดูผลการเรียนห้องที่ปรึกษาแบบอ่านอย่างเดียว (ติดตาม 0 / ร / มส / มผ.)
-│   │       │   ├── admin-substitute-alerts-card.tsx # แจ้งเตือน & สถิติครูเช็กชื่อแทน พร้อมปุ่มรีเซ็ตและสำรอง Drive
-│   │       │   ├── admin-grades-promotion-tab.tsx # จัดการล็อกเกรดและเลื่อนชั้น/ค้างจบ (ป.6, ม.3, ม.6, ปวช.3, ปวส.2)
-│   │       │   ├── course-gradebook-tab.tsx  # สมุดเกรดรายวิชา 8 ระดับ (4–0, ร, มส) และดึงคะแนนงานส่งอัตโนมัติ
-│   │       │   ├── student-transcript-modal.tsx # ใบแสดงผลการเรียน (Transcript), GPA และ GPAX
-│   │       │   ├── school-drive-settings-card.tsx # ตั้งค่าการเชื่อมต่อ Google Drive ผ่านลิงก์โฟลเดอร์ (Google Apps Script)
-│   │       │   ├── create-student-dialog.tsx # เพิ่มบัญชีนักเรียนรายคน
-│   │       │   ├── change-password-modal.tsx # เปลี่ยนรหัสผ่านนักเรียน/ผู้ใช้
-│   │       │   └── ui/                       # Base UI Primitives (Radix UI + shadcn/ui)
-│   │       │
-│   │       ├── lib/                          # Business Logic, Firebase & Utilities
-│   │       │   ├── firebase.ts               # เริ่มต้นเชื่อมต่อ Firebase App, Auth, Firestore, Storage
-│   │       │   ├── firestore.ts              # ฟังก์ชันจัดการข้อมูล Firestore ทั้งหมด & Multi-School Isolation
-│   │       │   ├── drive-backup.ts           # สำรองข้อมูลอัตโนมัติเป็น .csv/.txt ลง Google Drive (แยกโฟลเดอร์ย่อย)
-│   │       │   ├── file-upload.ts            # อัปโหลดไฟล์ขึ้น Firebase Storage พร้อมระบบบีบอัด/โหมดสำรองอัตโนมัติ
-│   │       │   ├── line-notify.ts            # ตัวเรียก /api/line-group-notify จากฝั่ง Frontend
-│   │       │   ├── line-flex.ts              # ตัวช่วยสร้างโครงสร้าง LINE Flex Message
-│   │       │   ├── liff.ts                   # การเชื่อมต่อ LINE LIFF SDK
-│   │       │   ├── ai-assistant.ts           # ค่าเริ่มต้นและรูปแบบข้อมูลฝ่ายงาน AI ทั้ง 4 ฝ่าย
-│   │       │   ├── excel-helper.ts           # อ่าน/สร้างไฟล์ Excel (.xlsx / .csv) สำหรับรายชื่อและสมุดคะแนน
-│   │       │   ├── thai-geo.ts               # ข้อมูลรหัสไปรษณีย์ไทย จังหวัด อำเภอ และเขตพื้นที่ สพม.
-│   │       │   ├── covers.ts                 # โทนสีปกห้องเรียน
-│   │       │   └── utils.ts                  # ยูทิลิตี้ช่วยรวมคลาส Tailwind (cn)
-│   │       │
-│   │       └── hooks/
-│   │           ├── use-toast.ts              # ระบบแจ้งเตือน Toast
-│   │           └── use-mobile.tsx            # ตรวจจับขนาดหน้าจอมือถือ
+│   │       │   ├── school-drive-settings-card.tsx  # ตั้งค่าลิงก์โฟลเดอร์ Google Drive โรงเรียน (Google Apps Script)
+│   │       │   ├── classroom-attachments.tsx       # แนบไฟล์ (บล็อกวิดีโอตรง, สูงสุด 15 MB) และลิงก์ URL
+│   │       │   ├── student-assignments-panel.tsx   # หน้าส่งงานนักเรียน 2 แท็บ (ไฟล์เอกสาร/รูปภาพ และ ลิงก์งาน/คลิปวิดีโอ)
+│   │       │   ├── assignments-panel.tsx           # สั่งการบ้าน แนบไฟล์/ลิงก์ และแจ้งเตือนกลุ่ม LINE
+│   │       │   ├── advisor-homeroom-panel.tsx      # เช็กชื่อเข้าแถว (07:30–08:30 น.), แจ้งเตือน LINE, มอบหมายครูแทน
+│   │       │   ├── advisor-grades-overview-tab.tsx # ดูผลการเรียนห้องที่ปรึกษาแบบอ่านอย่างเดียว (ระบุวิชา/ชั้นที่ติด 0/ร/มส)
+│   │       │   ├── admin-grades-promotion-tab.tsx  # ล็อกเกรด, เลื่อนชั้น และจัดการนักเรียนตกค้างไม่จบช่วงชั้น
+│   │       │   ├── admin-substitute-alerts-card.tsx# แจ้งเตือน & สถิติครูเช็กชื่อแทน พร้อมสำรอง Drive ก่อนรีเซ็ต
+│   │       │   ├── course-gradebook-tab.tsx        # สมุดเกรดรายวิชา 8 ระดับ (4–0, ร, มส)
+│   │       │   ├── student-transcript-modal.tsx    # ใบแสดงผลการเรียน (Transcript), GPA และ GPAX
+│   │       │   └── ... (nav, schedule, leave-request, AI agents, ui primitives)
+│   │       └── lib/                          # Business Logic, Firebase & Utilities
+│   │           ├── firebase.ts / firestore.ts / drive-backup.ts / file-upload.ts
+│   │           ├── line-notify.ts / line-flex.ts / liff.ts / ai-assistant.ts
+│   │           └── excel-helper.ts / thai-geo.ts / covers.ts / utils.ts
 │   │
-│   ├── api-server/                           # Express API Server (สำหรับพัฒนา/ขยาย Backend เพิ่มเติม)
+│   ├── api-server/                           # Express API Server (Backend หลักสำหรับ Drive, งานส่ง, เกรด)
 │   │   └── src/
 │   │       ├── app.ts / index.ts
-│   │       └── routes/ (health.ts, line-webhook.ts, grades.ts, school-drive.ts)
+│   │       ├── lib/
+│   │       │   └── googleDrive.ts            # เชื่อมต่อ Google Apps Script, [YYYY-S] Prefix, จัดรูปชื่อไฟล์ส่งงาน & ฟื้นฟูโฟลเดอร์
+│   │       └── routes/
+│   │           ├── health.ts                 # Health Check
+│   │           ├── school-drive.ts           # ตั้งค่า/ทดสอบลิงก์โฟลเดอร์ Drive, ล้างโฟลเดอร์เก่าเมื่อรีเซ็ต และสำรอง .csv
+│   │           ├── courses.ts                # สร้าง/ลบรายวิชา พร้อมสร้าง/ย้ายลงถังขยะโฟลเดอร์ [YYYY-S] อัตโนมัติ
+│   │           ├── assignments.ts            # สร้างงาน, ส่งงาน (บล็อกวิดีโอ/15MB/ลิงก์ URL), ตั้งชื่อไฟล์ [YYYY-S] และสร้างโฟลเดอร์ใหม่อัตโนมัติ
+│   │           ├── grades.ts                 # คำนวณเกรด 8 ระดับ, GPA/GPAX, ล็อกเกรด และเลื่อนชั้น
+│   │           └── line-webhook.ts           # LINE Webhook & Group Binding
 │   │
 │   └── mockup-sandbox/                       # Sandbox สำหรับทดสอบ UI Component แยกส่วน
 │
@@ -195,32 +186,29 @@ teacher-assistant/
 │   ├── api-spec/                             # OpenAPI Specification & Orval Config
 │   ├── api-client-react/                     # Generated React Query API Client
 │   ├── api-zod/                              # Generated Zod Validation Schemas
-│   └── db/                                   # Drizzle ORM Schema & Config (schools, courses, grades, line-groups)
+│   └── db/                                   # Drizzle ORM Schema & PostgreSQL Client
+│       └── src/schema/                       # schools, courses, assignments, submissions, grades, line-groups
 │
 └── scripts/                                  # สคริปต์เสริมสำหรับ Workspace
 ```
 
 ---
 
-## โครงสร้างฐานข้อมูลหลัก (Cloud Firestore & Storage)
+## โครงสร้างฐานข้อมูลและพื้นที่จัดเก็บ (Database & Storage)
 
-| Collection / Bucket | หน้าที่หลัก | การแยกขอบเขต (Isolation) |
-| :--- | :--- | :--- |
-| `schools/{schoolId}` | ข้อมูลสถานศึกษา (ชื่อโรงเรียน, สังกัด, ตำบล, อำเภอ, จังหวัด) | คีย์หลัก `sch_<hash>` จาก 4 ฟิลด์พื้นที่ |
-| `users/{uid}` | โปรไฟล์ผู้ใช้ (`admin`, `teacher`, `student`, `parent`) และกลุ่ม LINE ห้องที่ปรึกษา | ผูก `schoolId` + ตรวจห้ามชื่อบุคลากรซ้ำ |
-| `classes/{classId}` | ห้องเรียนรายวิชา, รหัสเข้าห้อง, รายชื่อนักเรียน, LINE Bot Token & Group ID | ผูก `schoolId` และ `teacherId` |
-| `sessions` / `attendance` | เซสชันเช็คชื่อรายวันและบันทึกการเข้าเรียน (มา/สาย/ลา/ขาด) | ผูก `classId` และ `studentId` |
-| `assignments` / `submissions` | การบ้าน, ไฟล์แนบ/ลิงก์แบบ Classroom, การส่งงานและคะแนน | ผูก `classId` และ `assignmentId` |
-| `schedules` / `teacher_schedules` | ตารางเรียนรายห้อง (ม.1–ม.6) และตารางสอนจริงรายครู | ผูก `schoolId` / `teacherId` |
-| `announcements` | ประกาศข่าวสารประจำห้องที่ปรึกษาหรือวิชา+คาบเรียนจริง | ผูก `schoolId`, `classId`, `gradeLevel` |
-| `leave_requests` | หนังสือใบลาเรียนพร้อมสถานะอนุมัติ | ผูก `schoolId`, `studentId`, `advisorId` |
-| `teacher_invites` / `admin_whitelist` | รหัสลงทะเบียนบุคลากรและสิทธิ์ผู้ดูแลระบบ | ผูก `schoolId` |
-| `system_settings` | การตั้งค่าฝ่ายงาน AI (`ai_agents_{schoolId}`) และ LangMind (`langmind_{schoolId}`) | แยกอิสระรายโรงเรียน |
-| `student_grades` / `school_grade_locks` | ผลการเรียน 8 ระดับ (4–0, ร, มส) แยกปีการศึกษา/ภาคเรียน และสถานะล็อกเกรด | ผูก `schoolId`, `studentId`, `courseId` |
-| `line_groups` | การผูกกลุ่ม LINE ประจำชั้นเรียน (`groupId` → `grade`, `classroom`) สำหรับผู้ปกครอง | ผูก `groupId` และ `schoolId` |
-| `homeroom_substitutes` / `substitute_checkin_logs` | การมอบหมายครูเช็กชื่อเข้าแถวแทนรายวัน และประวัติสถิติแจ้งเตือนแอดมิน | ผูก `schoolId`, `date`, `homeroomClassId` |
-| Storage: `classroom/**` | ไฟล์ใบงานครู (`assignments/`) และไฟล์ส่งการบ้านนักเรียน (`submissions/`) | จำกัดขนาดไม่เกิน 15 MB/ไฟล์ |
-| Google Drive: `Backups/<หมวดหมู่>/` | ไฟล์สำรองอัตโนมัติ `.csv` (`สถิติเช็กชื่อแทน`, `ตารางสอนและตารางเรียน`, `โทเค็นผู้ปกครอง`) | แยกโฟลเดอร์ย่อยตามประเภทอัตโนมัติ |
+| แหล่งจัดเก็บ | คอลเลกชัน / ตาราง | หน้าที่หลัก | การแยกขอบเขต (Isolation) |
+| :--- | :--- | :--- | :--- |
+| **Cloud Firestore** | `schools/{schoolId}` | ข้อมูลสถานศึกษา (ชื่อโรงเรียน, สังกัด, ตำบล, อำเภอ, จังหวัด) | คีย์หลัก `sch_<hash>` จาก 4 ฟิลด์พื้นที่ |
+| **Cloud Firestore** | `users/{uid}` | โปรไฟล์ผู้ใช้ (`admin`, `teacher`, `student`, `parent`) และกลุ่ม LINE ห้องที่ปรึกษา | ผูก `schoolId` + ตรวจห้ามชื่อบุคลากรซ้ำ |
+| **Cloud Firestore** | `classes` / `sessions` / `attendance` | ห้องเรียนรายวิชา, เซสชันเช็กชื่อ และบันทึกการเข้าเรียน (มา/สาย/ลา/ขาด) | ผูก `schoolId`, `classId`, `studentId` |
+| **Cloud Firestore** | `assignments` / `submissions` | การบ้าน, ไฟล์เอกสาร/รูปภาพ หรือ ลิงก์งาน/คลิปวิดีโอ, คะแนนและ Feedback | ผูก `classId` และ `assignmentId` |
+| **Cloud Firestore** | `schedules` / `teacher_schedules` | ตารางเรียนรายห้องและตารางสอนจริงรายครู | ผูก `schoolId` / `teacherId` |
+| **Cloud Firestore** | `student_grades` / `school_grade_locks` | ผลการเรียน 8 ระดับ (4–0, ร, มส) แยกปีการศึกษา/ภาคเรียน และสถานะล็อกเกรด | ผูก `schoolId`, `studentId`, `courseId` |
+| **Cloud Firestore** | `line_groups` / `homeroom_substitutes` / `substitute_checkin_logs` | ผูกกลุ่ม LINE ผู้ปกครองประจำชั้น และบันทึกครูเช็กชื่อเข้าแถวแทนรายวัน | ผูก `schoolId` |
+| **Cloud Firestore** | `announcements` / `leave_requests` / `system_settings` | ประกาศ, หนังสือใบลาเรียน, การตั้งค่า AI 4 ฝ่าย และ LangMind | ผูก `schoolId` |
+| **PostgreSQL (Drizzle)** | `schools`, `courses`, `assignments`, `submissions`, `grades`, `line_groups` | เก็บ `driveFolderUrl` / `driveRootFolderId`, `driveFolderId`, `submissionType` (`file`/`link`), `fileUrl`, `externalLink` และข้อมูลเกรด/เลื่อนชั้น | บังคับตรวจสอบ `schoolId` ทุก Endpoint |
+| **School Google Drive** | `[YYYY-S] <รหัสวิชา> <ชื่อวิชา>/<ชื่องาน>/` | โฟลเดอร์รายวิชาและไฟล์ส่งงานนักเรียนชื่อ `[YYYY-S]_[รหัส]_[ชื่อ]-[นามสกุล]_[ไฟล์]` (ไม่เก็บวิดีโอตรง, สูงสุด 15 MB) | แยกตามโฟลเดอร์หลักของแต่ละโรงเรียน |
+| **School Google Drive** | `Backups/<หมวดหมู่>/` | ไฟล์สำรองอัตโนมัติ `.csv` ก่อนรีเซ็ตสถิติ ตารางเรียน หรือโทเค็น | แยกโฟลเดอร์ย่อยตามประเภทอัตโนมัติ |
 
 ---
 
@@ -232,8 +220,9 @@ teacher-assistant/
 | **Routing & State** | Wouter, TanStack React Query, React Context | `wouter 3.3`, `@tanstack/react-query 5.90` |
 | **Styling & UI** | Tailwind CSS v4, Radix UI, Font Awesome, Lucide | `tailwindcss 4.1`, `@radix-ui/*`, `IBM Plex Sans Thai` + `Inter` + `Sarabun` |
 | **Forms & Validation** | React Hook Form, Zod | `react-hook-form 7.55`, `zod 3.25` |
-| **Charts & QR & Docs** | Recharts, `qrcode.react`, Excel Helper | กราฟสถิติ, QR เช็คชื่อ, นำเข้า/ส่งออก `.xlsx`/`.csv`, พิมพ์ใบลา PDF |
-| **Backend & Database** | Firebase (Auth, Firestore, Storage), Vercel Serverless Functions | `firebase 12.16`, Node.js API Routes (`/api/*`) |
+| **Charts & QR & Docs** | Recharts, `qrcode.react`, Excel Helper | กราฟสถิติ, QR เช็กชื่อ, นำเข้า/ส่งออก `.xlsx`/`.csv`, พิมพ์ใบลา PDF |
+| **Backend & Database** | Express, Drizzle ORM, PostgreSQL, Firebase (Auth, Firestore, Storage), Vercel Functions | API Server (`artifacts/api-server`), Serverless Routes (`/api/*`), `firebase 12.16` |
+| **Google Drive Integration** | Google Apps Script Web App (`APPS_SCRIPT_DRIVE_URL`) | เชื่อมต่อด้วยลิงก์โฟลเดอร์ (Editor) — ไม่ใช้ Service Account JSON |
 | **LINE & AI Integration** | LINE Messaging API, LINE LIFF SDK, LangMind Webhook | บอทแจ้งเตือนกลุ่มรายวิชา, Flex Message, สมุดพกผู้ปกครอง และ AI 4 ฝ่าย |
 | **Monorepo & Tooling** | pnpm Workspace, tsx, Prettier, Vercel | `pnpm 9.15`, Project References (`tsc -b`), Auto Deploy ผ่าน GitHub |
 
@@ -247,12 +236,19 @@ pnpm install
 ```
 
 ### 2. ตั้งค่า Environment Variables
-คัดลอกไฟล์ตัวอย่างจาก `artifacts/educonnect360/.env.example` เป็น `.env` (และตั้งค่าบน Vercel Environment Variables สำหรับ Production):
+คัดลอกไฟล์ตัวอย่างจาก `artifacts/educonnect360/.env.example` เป็น `.env` (และตั้งค่าบน Vercel / Server สำหรับ Production):
 - **Frontend (`VITE_*`)**: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_LINE_LIFF_ID`
-- **Serverless API (`api/*` & `api-server`)**: `LINE_CHANNEL_ACCESS_TOKEN` (Token กลางกรณีใช้บอทโรงเรียน), `LINE_CHANNEL_SECRET`, `WEB_BASE_URL`, `DATABASE_URL`, `APPS_SCRIPT_DRIVE_URL`, `APPS_SCRIPT_DRIVE_SECRET`
+- **Backend & Serverless (`api/*`, `artifacts/api-server`)**:
+  - `DATABASE_URL` — PostgreSQL connection string (Drizzle ORM)
+  - `APPS_SCRIPT_DRIVE_URL` — Web App URL ของ Google Apps Script สำหรับจัดการ Google Drive
+  - `APPS_SCRIPT_DRIVE_SECRET` — Secret token สำหรับยืนยันคำขอไปยัง Google Apps Script
+  - `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET`, `WEB_BASE_URL` — สำหรับ LINE OA Bot และลิงก์พอร์ทัล
 
 ### 3. คำสั่งสำหรับพัฒนาและตรวจสอบโค้ด
 ```bash
+# อัปเดต Schema ฐานข้อมูล PostgreSQL (Drizzle)
+pnpm --filter @workspace/db push
+
 # รันเซิร์ฟเวอร์พัฒนา (Frontend)
 pnpm run dev
 
@@ -264,4 +260,4 @@ pnpm run build
 ```
 
 ### 4. การอัปเดต Security Rules บน Firebase
-นำไฟล์ `firestore.rules` และ `storage.rules` ไปวางหรือ Deploy ผ่าน Firebase Console / CLI เพื่อให้สิทธิ์การอ่าน-เขียนฐานข้อมูลและการอัปโหลดไฟล์การบ้านทำงานครบถ้วน
+นำไฟล์ `firestore.rules` และ `storage.rules` ไปวางหรือ Deploy ผ่าน Firebase Console / CLI เพื่อให้สิทธิ์การอ่าน-เขียนฐานข้อมูลและการอัปโหลดไฟล์ทำงานครบถ้วน
