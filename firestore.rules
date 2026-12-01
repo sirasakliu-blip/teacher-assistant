@@ -144,5 +144,32 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAuthenticated();
     }
+
+    // 13. ระบบตัดเกรด ล็อกเกรด และเลื่อนชั้น (Grades & Locks)
+    match /school_grade_locks/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /course_grade_configs/{docId} {
+      allow read: if true;
+      allow write: if isTeacher();
+    }
+    match /student_grades/{docId} {
+      allow read: if true;
+      allow write: if isTeacher();
+    }
+
+    // 14. กลุ่ม LINE ประจำชั้นและระบบเช็กชื่อเข้าแถวแทน (LINE Groups & Substitutes)
+    match /line_groups/{docId} {
+      allow read, write: if true;
+    }
+    match /homeroom_substitutes/{docId} {
+      allow read: if true;
+      allow write: if isTeacher();
+    }
+    match /substitute_checkin_logs/{docId} {
+      allow read: if true;
+      allow write: if isTeacher();
+    }
   }
 }

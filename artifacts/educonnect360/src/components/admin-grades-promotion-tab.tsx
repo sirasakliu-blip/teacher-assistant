@@ -46,6 +46,7 @@ interface FlaggedStudent {
   studentName: string;
   gradeLevel: string;
   isGraduatingGrade: boolean;
+  earliestGrade: string;
   issues: string[];
 }
 
@@ -72,6 +73,9 @@ export function AdminGradesPromotionTab({
 
   // Card 2: Promotion state
   const [flaggedStudents, setFlaggedStudents] = useState<FlaggedStudent[]>([]);
+  const [allStudentIssuesMap, setAllStudentIssuesMap] = useState<
+    Record<string, { earliestGrade: string; issues: string[] }>
+  >({});
   const [excludeStudentIds, setExcludeStudentIds] = useState<string[]>([]);
   const [showPromoteConfirm, setShowPromoteConfirm] = useState(false);
   const [promoting, setPromoting] = useState(false);
@@ -139,47 +143,86 @@ export function AdminGradesPromotionTab({
           setIsLocked(Boolean(lockSnap?.exists() && lockSnap.data()?.isLocked));
         }
 
-        const gradeSnaps = await getDocs(
-          query(
-            collection(db!, "student_grades"),
-            where("schoolId", "==", schoolId),
-            where("academicYear", "==", academicYear),
-            where("semester", "==", semester),
-          ),
+        // Load all student_grades for this school so we can track cumulative 0 / ร / มส since earlier grades (e.g. ม.4)
+        const allSchoolGradesSnap = await getDocs(
+          query(collection(db!, "student_grades"), where("schoolId", "==", schoolId)),
         ).catch(() => null);
 
-        if (gradeSnaps && !cancelled) {
+        if (allSchoolGradesSnap && !cancelled) {
           const courseSet = new Set<string>();
           const flagMap = new Map<string, FlaggedStudent>();
+          const cumulativeMap = new Map<
+            string,
+            { earliestOrder: number; earliestGrade: string; issues: string[] }
+          >();
+          const studentLookup = new Map(allStudents.map((s) => [s.uid || s.id, s]));
 
-          const studentLookup = new Map(students.map((s) => [s.uid, s]));
-          gradeSnaps.docs.forEach((d) => {
+          allSchoolGradesSnap.docs.forEach((d) => {
             const data = d.data();
-            if (data.courseId) courseSet.add(String(data.courseId));
-            const gradeVal = String(data.grade || "");
-            if (gradeVal === "0" || gradeVal === "ร" || gradeVal === "มส") {
+            const rowYear = String(data.academicYear || "");
+            const rowSem = String(data.semester || "");
+            const isCurrentTerm = rowYear === academicYear && rowSem === semester;
+
+            if (isCurrentTerm && data.courseId) {
+              courseSet.add(String(data.courseId));
+            }
+
+            const gradeVal = String(data.grade || "").trim();
+            if (gradeVal === "0" || gradeVal === "ร" || gradeVal === "มส" || gradeVal === "มผ.") {
               const sid = String(data.studentId || "");
               if (!sid) return;
+
               const stuDoc = studentLookup.get(sid);
-              const gradeLevel = String(data.gradeLevel || stuDoc?.gradeLevel || "-");
-              const isGraduatingGrade = GRADUATING_BASE_GRADES.has(getBaseGrade(gradeLevel));
-              const existing = flagMap.get(sid) || {
-                studentId: sid,
-                studentCode: String(data.studentCode || stuDoc?.studentId || ""),
-                studentName: String(data.studentName || stuDoc?.fullName || stuDoc?.displayName || "นักเรียน"),
-                gradeLevel,
-                isGraduatingGrade,
+              const rowGradeLevel = String(data.gradeLevel || stuDoc?.gradeLevel || "-").trim();
+              const rowBase = getBaseGrade(rowGradeLevel);
+              const orderIdx = GRADE_ORDER.indexOf(rowBase);
+              const effectiveOrder = orderIdx === -1 ? 999 : orderIdx;
+              const termTag = rowYear && rowSem ? ` · ${rowYear}/${rowSem}` : "";
+              const issueLabel = `${data.courseName || "รายวิชา"}: ${gradeVal} (${rowBase}${termTag})`;
+
+              // Cumulative map across ALL years & grades
+              const cum = cumulativeMap.get(sid) || {
+                earliestOrder: effectiveOrder,
+                earliestGrade: rowBase,
                 issues: [],
               };
-              existing.issues.push(`${data.courseName || "รายวิชา"}: ${gradeVal}`);
-              flagMap.set(sid, existing);
+              if (effectiveOrder < cum.earliestOrder) {
+                cum.earliestOrder = effectiveOrder;
+                cum.earliestGrade = rowBase;
+              }
+              cum.issues.push(issueLabel);
+              cumulativeMap.set(sid, cum);
+
+              // Active student flag list (current student roster)
+              if (stuDoc) {
+                const currentGradeLevel = String(stuDoc.gradeLevel || rowGradeLevel);
+                const isGraduatingGrade = GRADUATING_BASE_GRADES.has(getBaseGrade(currentGradeLevel));
+                const existing = flagMap.get(sid) || {
+                  studentId: sid,
+                  studentCode: String(data.studentCode || stuDoc.studentId || ""),
+                  studentName: String(data.studentName || stuDoc.fullName || stuDoc.displayName || "นักเรียน"),
+                  gradeLevel: currentGradeLevel,
+                  isGraduatingGrade,
+                  earliestGrade: cum.earliestGrade,
+                  issues: [],
+                };
+                existing.earliestGrade = cum.earliestGrade;
+                existing.issues = cum.issues;
+                flagMap.set(sid, existing);
+              }
             }
+          });
+
+          const cumRecord: Record<string, { earliestGrade: string; issues: string[] }> = {};
+          cumulativeMap.forEach((val, key) => {
+            cumRecord[key] = { earliestGrade: val.earliestGrade, issues: val.issues };
           });
 
           const flaggedList = Array.from(flagMap.values());
           setSubmittedCourseCount(courseSet.size);
+          setAllStudentIssuesMap(cumRecord);
           setFlaggedStudents(flaggedList);
-          // Hold only graduating-grade students who still have 0 / ร / มส (Thailand has no grade repetition for non-graduating grades)
+          // Move graduating-grade students with any cumulative 0 / ร / มส into incomplete-curriculum group
           setExcludeStudentIds(
             flaggedList.filter((f) => f.isGraduatingGrade).map((f) => f.studentId),
           );
@@ -528,8 +571,11 @@ export function AdminGradesPromotionTab({
                           <span className="ml-2 font-mono text-muted-foreground">
                             ({fs.studentCode || fs.studentId}) · ชั้น {fs.gradeLevel}
                           </span>
-                          <p className="text-[11px] text-destructive mt-0.5 break-words">
-                            ติดวิชา: {fs.issues.join(" · ")}
+                          <p className="text-[11px] font-semibold text-destructive mt-0.5">
+                            รวมติด {fs.issues.length} วิชา · ติดตั้งแต่ชั้น {fs.earliestGrade}
+                          </p>
+                          <p className="text-[11px] text-destructive/90 mt-0.5 break-words">
+                            รายวิชา: {fs.issues.join(" · ")}
                           </p>
                         </div>
                       </div>
@@ -584,9 +630,14 @@ export function AdminGradesPromotionTab({
               {incompleteGraduates.map((stu) => {
                 const anyStu = stu as unknown as Record<string, unknown>;
                 const origRoom = String(anyStu.originalGradeLevel || stu.gradeLevel || "-");
-                const issues = Array.isArray(anyStu.pendingGradeIssues)
-                  ? (anyStu.pendingGradeIssues as string[])
-                  : [];
+                const cumData = allStudentIssuesMap[stu.uid || stu.id];
+                const issues =
+                  cumData && cumData.issues.length > 0
+                    ? cumData.issues
+                    : Array.isArray(anyStu.pendingGradeIssues)
+                      ? (anyStu.pendingGradeIssues as string[])
+                      : [];
+                const earliest = cumData?.earliestGrade || String(anyStu.earliestFailingGrade || getBaseGrade(origRoom));
                 return (
                   <div
                     key={stu.uid || stu.id}
@@ -599,9 +650,12 @@ export function AdminGradesPromotionTab({
                           ({stu.studentId || stu.uid}) · เดิมชั้น {origRoom}
                         </span>
                       </p>
+                      <p className="text-[11px] font-semibold text-destructive mt-0.5">
+                        รวมติด {issues.length} วิชา · ติดตั้งแต่ชั้น {earliest}
+                      </p>
                       {issues.length > 0 && (
-                        <p className="text-[11px] text-destructive mt-0.5 break-words">
-                          ติดค้าง: {issues.join(" · ")}
+                        <p className="text-[11px] text-destructive/90 mt-0.5 break-words">
+                          รายวิชาที่ติด: {issues.join(" · ")}
                         </p>
                       )}
                     </div>
