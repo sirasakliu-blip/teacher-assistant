@@ -25,6 +25,7 @@ import {
   getLangMindConfig,
   saveLangMindConfig,
   SCHOOL_GRADE_GROUPS,
+  getAllowedGradeGroupsForAffiliation,
   sortThaiGrades,
   getSchoolStructure,
   saveSchoolStructure,
@@ -2482,10 +2483,13 @@ export default function AdminDashboard() {
                     </button>
                   </div>
 
-                  {/* Grade Group & Individual Grade Toggles */}
+                  {/* Grade Group & Individual Grade Toggles (Filtered by School Affiliation) */}
+                  {(() => {
+                    const allowedGroups = getAllowedGradeGroupsForAffiliation(profile?.affiliation);
+                    return (
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap gap-1.5">
-                      {SCHOOL_GRADE_GROUPS.map((grp) => {
+                      {allowedGroups.map((grp) => {
                         const allIn = grp.grades.every((g) => schoolGradeLevels.includes(g));
                         return (
                           <button
@@ -2523,7 +2527,7 @@ export default function AdminDashboard() {
                       <span className="text-[11px] font-semibold text-slate-500 mr-1">
                         เลือกเปิด/ปิดรายชั้น:
                       </span>
-                      {SCHOOL_GRADE_GROUPS.flatMap((g) => g.grades).map((grade) => {
+                      {allowedGroups.flatMap((g) => g.grades).map((grade) => {
                         const active = schoolGradeLevels.includes(grade);
                         return (
                           <button
@@ -2555,6 +2559,8 @@ export default function AdminDashboard() {
                       })}
                     </div>
                   </div>
+                    );
+                  })()}
 
                   {/* Rooms per Grade */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

@@ -220,19 +220,48 @@ export function sortThaiGrades(grades: string[]): string[] {
   });
 }
 
+export function getAllowedGradeGroupsForAffiliation(affiliation?: string) {
+  if (affiliation === "สพม." || affiliation === "สพฐ.") {
+    return SCHOOL_GRADE_GROUPS.filter((g) => g.id === "junior" || g.id === "senior");
+  }
+  if (affiliation === "สอศ.") {
+    return SCHOOL_GRADE_GROUPS.filter(
+      (g) => g.id === "vocational_cert" || g.id === "vocational_dip",
+    );
+  }
+  if (affiliation === "สพป.") {
+    return [
+      { id: "kindergarten", label: "อนุบาล (อ.2–อ.3)", grades: ["อ.2", "อ.3"] },
+      ...SCHOOL_GRADE_GROUPS.filter(
+        (g) => g.id === "primary" || g.id === "junior" || g.id === "senior",
+      ),
+    ];
+  }
+  if (affiliation === "สช." || affiliation === "กทม.") {
+    return SCHOOL_GRADE_GROUPS.filter(
+      (g) =>
+        g.id === "kindergarten" ||
+        g.id === "primary" ||
+        g.id === "junior" ||
+        g.id === "senior",
+    );
+  }
+  return SCHOOL_GRADE_GROUPS;
+}
+
 export function getDefaultGradesForAffiliation(affiliation?: string): string[] {
   if (affiliation === "สพป.") {
-    // โรงเรียน สพป. ค่าเริ่มต้น: อนุบาล 2, อนุบาล 3 ถึง ป.6 (ม.1-ม.3 ขยายโอกาสให้แอดมินกดเพิ่มเองได้)
+    // โรงเรียน สพป. ค่าเริ่มต้น: อนุบาล 2, อนุบาล 3 ถึง ป.6 (ม.1-ม.3 และ ม.4-ม.6 ขยายโอกาสให้แอดมินกดเพิ่มเองได้)
     return ["อ.2", "อ.3", "ป.1", "ป.2", "ป.3", "ป.4", "ป.5", "ป.6"];
   }
-  if (affiliation === "สพม.") {
+  if (affiliation === "สพม." || affiliation === "สพฐ.") {
     return ["ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6"];
   }
   if (affiliation === "สอศ.") {
     // อาชีวศึกษา (สอศ.) ค่าเริ่มต้น: ปวช.1–ปวช.3 และ ปวส.1–ปวส.2
     return ["ปวช.1", "ปวช.2", "ปวช.3", "ปวส.1", "ปวส.2"];
   }
-  if (affiliation === "สพฐ." || affiliation === "สช." || affiliation === "กทม.") {
+  if (affiliation === "สช." || affiliation === "กทม.") {
     return ["อ.2", "อ.3", "ป.1", "ป.2", "ป.3", "ป.4", "ป.5", "ป.6"];
   }
   return ["ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6"];
