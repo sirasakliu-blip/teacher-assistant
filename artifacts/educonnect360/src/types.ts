@@ -19,6 +19,9 @@ export interface User {
   normalizedFullName?: string; // Full name without prefixes
   phoneNumber?: string; // Teacher or user phone number
   lineId?: string; // Teacher or user LINE ID
+  advisorLineChannelAccessToken?: string; // Per-teacher LINE Bot Channel Access Token for advisor homeroom group
+  advisorLineGroupId?: string; // LINE Group ID (C...) for advisor homeroom group
+  advisorLineGroupName?: string; // Friendly label for advisor LINE group
   photoURL?: string | null;
   role: UserRole;
   studentId?: string; // e.g. "67105"
@@ -170,6 +173,10 @@ export interface Class {
   schoolName?: string;
   joinCode: string; // 6-digit code students use to join
   studentIds: string[]; // References User.id (students)
+  lineChannelAccessToken?: string; // Per-class LINE Bot Channel Access Token
+  lineGroupId?: string; // Per-class LINE Group ID (C...)
+  lineGroupName?: string; // Friendly name of that subject's LINE group
+  lineNotifyEnabled?: boolean; // Whether push notification to this class's LINE group is active
   createdAt: string;
   updatedAt: string;
 }

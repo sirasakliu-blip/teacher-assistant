@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { createAssignment, getAssignmentsForClass } from "@/lib/firestore";
+import { sendLineGroupNotification } from "@/lib/line-notify";
 import type { Assignment, Class } from "@/types";
 
 function formatDueDate(dueDate: string): string {
@@ -89,7 +90,7 @@ export function TeacherAssignmentsPanel({ cls, teacherId }: { cls: Class; teache
 
       {showCreate && (
         <CreateAssignmentModal
-          classId={cls.id}
+          cls={cls}
           teacherId={teacherId}
           onClose={() => setShowCreate(false)}
           onCreated={() => {
@@ -103,12 +104,12 @@ export function TeacherAssignmentsPanel({ cls, teacherId }: { cls: Class; teache
 }
 
 function CreateAssignmentModal({
-  classId,
+  cls,
   teacherId,
   onClose,
   onCreated,
 }: {
-  classId: string;
+  cls: Class;
   teacherId: string;
   onClose: () => void;
   onCreated: () => void;
@@ -118,14 +119,43 @@ function CreateAssignmentModal({
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [maxScore, setMaxScore] = useState(100);
+  const [sendToLineGroup, setSendToLineGroup] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
+  const hasLineGroup = Boolean(cls.lineGroupId && cls.lineNotifyEnabled !== false);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await createAssignment({ classId, teacherId, title, description, dueDate, maxScore });
-      toast({ title: "สั่งการบ้านสำเร็จ" });
+      await createAssignment({ classId: cls.id, teacherId, title, description, dueDate, maxScore });
+
+      let lineNote = "";
+      if (hasLineGroup && sendToLineGroup && cls.lineGroupId) {
+        const pushRes = await sendLineGroupNotification({
+          channelAccessToken: cls.lineChannelAccessToken,
+          groupId: cls.lineGroupId,
+          type: "assignment",
+          title: title.trim(),
+          content: description.trim(),
+          className: cls.name,
+          gradeLevel: cls.gradeLevel,
+          teacherName: cls.teacherName || "คุณครูผู้สอน",
+          dueDate: dueDate ? formatDueDate(dueDate) : undefined,
+          maxScore,
+        });
+        if (pushRes.ok) {
+          lineNote = ` และส่งแจ้งเตือนเข้ากลุ่ม LINE "${cls.lineGroupName || cls.name}" แล้ว`;
+        } else {
+          toast({
+            variant: "destructive",
+            title: "สั่งการบ้านแล้ว แต่ส่งเข้ากลุ่ม LINE ไม่สำเร็จ",
+            description: pushRes.error,
+          });
+        }
+      }
+
+      toast({ title: "สั่งการบ้านสำเร็จ", description: lineNote || undefined });
       onCreated();
     } catch (err) {
       toast({
@@ -195,10 +225,29 @@ function CreateAssignmentModal({
               />
             </div>
           </div>
+          {hasLineGroup && (
+            <label className="flex items-start gap-2.5 p-3 rounded-lg bg-muted/60 border border-border cursor-pointer text-xs text-foreground">
+              <input
+                type="checkbox"
+                checked={sendToLineGroup}
+                onChange={(e) => setSendToLineGroup(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-primary cursor-pointer shrink-0"
+              />
+              <div>
+                <span className="font-semibold flex items-center gap-1.5">
+                  <i className="fa-brands fa-line text-emerald-600 text-sm" />
+                  ส่งแจ้งเตือนการบ้านเข้ากลุ่ม LINE วิชานี้ทันที
+                </span>
+                <span className="block text-[11px] text-muted-foreground mt-0.5">
+                  กลุ่ม: <strong>{cls.lineGroupName || cls.lineGroupId}</strong>
+                </span>
+              </div>
+            </label>
+          )}
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-3.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-all shadow-lg shadow-primary/25 disabled:opacity-60 flex items-center justify-center gap-2"
+            className="w-full py-3.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-all shadow-lg shadow-primary/25 disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
           >
             {submitting ? <i className="fa-solid fa-circle-notch fa-spin" /> : "สั่งการบ้าน"}
           </button>

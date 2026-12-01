@@ -439,6 +439,9 @@ export async function getUserProfile(uid: string, email?: string): Promise<User 
     subDistrict: data.subDistrict || "",
     phoneNumber: data.phoneNumber || "",
     lineId: data.lineId || "",
+    advisorLineChannelAccessToken: data.advisorLineChannelAccessToken || "",
+    advisorLineGroupId: data.advisorLineGroupId || "",
+    advisorLineGroupName: data.advisorLineGroupName || "",
     parentViewToken: data.parentViewToken,
     inviteCodeUsed: data.inviteCodeUsed,
     linkedStudentIds: (data.linkedStudentIds as string[]) ?? [],
@@ -544,9 +547,32 @@ function mapClassDoc(id: string, data: Record<string, unknown>): Class {
     schoolName: (data.schoolName as string) || undefined,
     joinCode: data.joinCode as string,
     studentIds: (data.studentIds as string[]) ?? [],
+    lineChannelAccessToken: (data.lineChannelAccessToken as string) || undefined,
+    lineGroupId: (data.lineGroupId as string) || undefined,
+    lineGroupName: (data.lineGroupName as string) || undefined,
+    lineNotifyEnabled: data.lineNotifyEnabled !== false,
     createdAt: tsToISO(data.createdAt),
     updatedAt: tsToISO(data.updatedAt),
   };
+}
+
+export async function updateClassLineConfig(
+  classId: string,
+  config: {
+    lineChannelAccessToken?: string;
+    lineGroupId?: string;
+    lineGroupName?: string;
+    lineNotifyEnabled?: boolean;
+  },
+): Promise<void> {
+  const database = requireDb();
+  await updateDoc(doc(database, "classes", classId), {
+    lineChannelAccessToken: (config.lineChannelAccessToken || "").trim() || null,
+    lineGroupId: (config.lineGroupId || "").trim() || null,
+    lineGroupName: (config.lineGroupName || "").trim() || null,
+    lineNotifyEnabled: config.lineNotifyEnabled !== false,
+    updatedAt: serverTimestamp(),
+  });
 }
 
 export async function createClass(input: {
@@ -3156,7 +3182,15 @@ export async function createStudentAccountByStaff(input: {
 /** Updates a teacher's contact details (Name, Phone number, LINE ID) with school-scoped duplicate name guard. */
 export async function updateTeacherContactProfile(
   teacherUid: string,
-  data: { displayName?: string; phoneNumber?: string; lineId?: string; advisorRoom?: string },
+  data: {
+    displayName?: string;
+    phoneNumber?: string;
+    lineId?: string;
+    advisorRoom?: string;
+    advisorLineChannelAccessToken?: string;
+    advisorLineGroupId?: string;
+    advisorLineGroupName?: string;
+  },
   schoolId?: string,
 ): Promise<void> {
   const database = requireDb();
@@ -3195,6 +3229,15 @@ export async function updateTeacherContactProfile(
   }
   if (data.phoneNumber !== undefined) payload.phoneNumber = data.phoneNumber.trim();
   if (data.lineId !== undefined) payload.lineId = data.lineId.trim();
+  if (data.advisorLineChannelAccessToken !== undefined) {
+    payload.advisorLineChannelAccessToken = data.advisorLineChannelAccessToken.trim() || null;
+  }
+  if (data.advisorLineGroupId !== undefined) {
+    payload.advisorLineGroupId = data.advisorLineGroupId.trim() || null;
+  }
+  if (data.advisorLineGroupName !== undefined) {
+    payload.advisorLineGroupName = data.advisorLineGroupName.trim() || null;
+  }
   if (data.advisorRoom !== undefined) {
     payload.advisorRoom = data.advisorRoom.trim();
     payload.gradeLevel = data.advisorRoom.trim();

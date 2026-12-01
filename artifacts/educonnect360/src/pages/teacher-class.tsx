@@ -18,6 +18,7 @@ import { coverGradient } from "@/lib/covers";
 import { RiskTable } from "@/components/risk-table";
 import { TeacherAssignmentsPanel } from "@/components/assignments-panel";
 import { CreateStudentDialog } from "@/components/create-student-dialog";
+import { ClassLineConfigModal } from "@/components/class-line-config-modal";
 import type { Attendance, AttendanceStatus, Class, ClassSession } from "@/types";
 
 type TabId = "overview" | "assignments";
@@ -35,6 +36,7 @@ export default function TeacherClass() {
   const [starting, setStarting] = useState(false);
   const [tab, setTab] = useState<TabId>("overview");
   const [showAddStudent, setShowAddStudent] = useState(false);
+  const [showLineConfig, setShowLineConfig] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [students, setStudents] = useState<Array<{ id: string; uid: string; studentId: string; fullName: string; gradeLevel: string }>>([]);
@@ -278,25 +280,39 @@ export default function TeacherClass() {
         <Link href="/teacher" className="flex items-center gap-2 text-foreground font-semibold text-sm hover:text-primary transition-colors">
           <i className="fa-solid fa-arrow-left" /> ห้องเรียนของฉัน
         </Link>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={() => setShowLineConfig(true)}
+            className={`px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer ${
+              cls.lineGroupId && cls.lineNotifyEnabled !== false
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15"
+                : "border-border bg-card hover:bg-muted text-foreground"
+            }`}
+            title="ตั้งค่าบอทและกลุ่ม LINE ประจำรายวิชานี้"
+          >
+            <i className="fa-brands fa-line text-sm" />
+            <span>{cls.lineGroupId ? "กลุ่ม LINE เชื่อมต่อแล้ว" : "ตั้งค่ากลุ่ม LINE วิชานี้"}</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowDeleteConfirm(true)}
-            className="px-3.5 py-1.5 rounded-full border border-rose-300 bg-rose-50/60 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:border-rose-900/60 dark:text-rose-400 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+            className="px-3 py-1.5 rounded-lg border border-destructive/30 bg-destructive/10 hover:bg-destructive/15 text-destructive text-xs font-semibold transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
             title="ลบห้องเรียนนี้"
           >
             <i className="fa-solid fa-trash-can text-xs" />
-            ลบห้องเรียน
+            <span className="hidden sm:inline">ลบห้องเรียน</span>
           </button>
           <button
+            type="button"
             onClick={() => setShowAddStudent(true)}
-            className="px-3.5 py-1.5 rounded-full bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold transition flex items-center gap-1.5"
+            className="px-3.5 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <i className="fa-solid fa-user-plus" />
-            + เพิ่มนักเรียนเข้าห้อง
+            <span className="hidden sm:inline">เพิ่มนักเรียน</span>
           </button>
-          <div className={`px-4 py-1.5 rounded-full bg-gradient-to-br ${coverGradient(cls.cover)} text-white text-xs font-bold tracking-widest font-mono`}>
-            รหัสเข้าห้อง: {cls.joinCode}
+          <div className={`px-3.5 py-1.5 rounded-lg bg-gradient-to-br ${coverGradient(cls.cover)} text-white text-xs font-bold tracking-widest font-mono`}>
+            รหัส: {cls.joinCode}
           </div>
         </div>
       </nav>
@@ -850,6 +866,26 @@ export default function TeacherClass() {
           </div>
         </div>
       )}
+
+      <ClassLineConfigModal
+        open={showLineConfig}
+        cls={cls}
+        teacherName={profile?.displayName || profile?.fullName || cls.teacherName}
+        onClose={() => setShowLineConfig(false)}
+        onSaved={(updated) => {
+          setCls((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  lineChannelAccessToken: updated.lineChannelAccessToken,
+                  lineGroupId: updated.lineGroupId,
+                  lineGroupName: updated.lineGroupName,
+                  lineNotifyEnabled: updated.lineNotifyEnabled,
+                }
+              : prev,
+          );
+        }}
+      />
     </div>
   );
 }

@@ -728,7 +728,7 @@ async function handler(req, res) {
         await sendLineReply(replyToken, [
           {
             type: "text",
-            text: "สวัสดีครับทุกคนในกลุ่ม! 👋 ยินดีที่ได้เข้าร่วมกลุ่มครับ\n\nบอท EduConnect360 และ AI LangMind พร้อมให้บริการข้อมูลนักเรียน ตารางเรียน และตอบคำถามในกลุ่มแล้วครับ ✨"
+            text: `สวัสดีครับทุกคนในกลุ่ม! ยินดีที่ได้เข้าร่วมกลุ่มครับ\n\nหากคุณครูต้องการตั้งค่าแจ้งเตือนประกาศ/การบ้านเข้ากลุ่มนี้ ให้นำ Group ID ด้านล่างไปใส่ในหน้าตั้งค่ากลุ่ม LINE ของรายวิชาได้เลยครับ:\n\nGroup ID:\n${groupId || "(ไม่พบรหัสกลุ่ม)"}\n\n(หรือพิมพ์คำว่า "รหัสกลุ่ม" ในแชทนี้เมื่อต้องการดูรหัสอีกครั้ง)`
           }
         ]);
         if (langmindEndpoint) {
@@ -742,6 +742,15 @@ async function handler(req, res) {
     try {
       if (event.type === "message" && event.message?.type === "text") {
         const text = (event.message.text || "").trim();
+        if (isGroup && /^(รหัสกลุ่ม|ดูรหัสกลุ่ม|groupid|group\s*id|\/groupid|\/id)$/i.test(text)) {
+          await sendLineReply(replyToken, [
+            {
+              type: "text",
+              text: `รหัสกลุ่ม LINE (Group ID) สำหรับนำไปใส่ในตั้งค่ารายวิชา:\n\n${groupId || "(ไม่พบรหัสกลุ่ม)"}`
+            }
+          ]);
+          continue;
+        }
         if (/^(สวัสดี|เมนู|ช่วยเหลือ|ช่วย|คู่มือ|ค้นหานักเรียน|เริ่มต้น|hello|hi)$/i.test(text)) {
           await sendLineReply(replyToken, [
             {

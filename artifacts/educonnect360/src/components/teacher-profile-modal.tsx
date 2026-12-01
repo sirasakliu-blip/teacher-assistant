@@ -19,6 +19,9 @@ export function TeacherProfileModal({ open, onClose, onSuccess, targetUser }: Te
   const [advisorRoom, setAdvisorRoom] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [lineId, setLineId] = useState("");
+  const [advisorLineGroupName, setAdvisorLineGroupName] = useState("");
+  const [advisorLineChannelAccessToken, setAdvisorLineChannelAccessToken] = useState("");
+  const [advisorLineGroupId, setAdvisorLineGroupId] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -27,11 +30,17 @@ export function TeacherProfileModal({ open, onClose, onSuccess, targetUser }: Te
       setAdvisorRoom(targetUser.advisorRoom || targetUser.gradeLevel || "");
       setPhoneNumber(targetUser.phoneNumber || "");
       setLineId(targetUser.lineId || "");
+      setAdvisorLineGroupName(targetUser.advisorLineGroupName || "");
+      setAdvisorLineChannelAccessToken(targetUser.advisorLineChannelAccessToken || "");
+      setAdvisorLineGroupId(targetUser.advisorLineGroupId || "");
     } else if (profile) {
       setDisplayName(profile.displayName || profile.fullName || "");
       setAdvisorRoom(profile.advisorRoom || profile.gradeLevel || "");
       setPhoneNumber(profile.phoneNumber || "");
       setLineId(profile.lineId || "");
+      setAdvisorLineGroupName(profile.advisorLineGroupName || "");
+      setAdvisorLineChannelAccessToken(profile.advisorLineChannelAccessToken || "");
+      setAdvisorLineGroupId(profile.advisorLineGroupId || "");
     } else if (firebaseUser) {
       setDisplayName(firebaseUser.displayName || "");
     }
@@ -82,6 +91,9 @@ export function TeacherProfileModal({ open, onClose, onSuccess, targetUser }: Te
           advisorRoom: advisorRoom.trim(),
           phoneNumber: phoneNumber.trim(),
           lineId: lineId.trim(),
+          advisorLineGroupName: advisorLineGroupName.trim(),
+          advisorLineChannelAccessToken: advisorLineChannelAccessToken.trim(),
+          advisorLineGroupId: advisorLineGroupId.trim(),
         },
         targetUser?.schoolId || profile?.schoolId,
       );
@@ -119,7 +131,7 @@ export function TeacherProfileModal({ open, onClose, onSuccess, targetUser }: Te
       }}
     >
       <div
-        className="rounded-3xl p-6 sm:p-8 w-full max-w-md bg-card text-card-foreground border border-border shadow-2xl relative z-10 animate-scale-in"
+        className="rounded-2xl p-6 sm:p-7 w-full max-w-md bg-card text-card-foreground border border-border shadow-2xl relative z-10 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-5">
@@ -210,6 +222,49 @@ export function TeacherProfileModal({ open, onClose, onSuccess, targetUser }: Te
             <p className="text-[11px] text-muted-foreground mt-1">
               ผู้ปกครองสามารถกดปุ่ม "เพิ่มเพื่อนใน LINE" เพื่อแชทสอบถามเรื่องบุตรหลานได้ทันที
             </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-muted/50 border border-border space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+              <i className="fa-brands fa-line text-emerald-600 text-sm" />
+              <span>กลุ่ม LINE ห้องที่ปรึกษา (สำหรับประกาศประจำชั้น)</span>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-foreground mb-1">
+                ชื่อกลุ่ม LINE ห้องที่ปรึกษา (ไม่บังคับ)
+              </label>
+              <input
+                type="text"
+                value={advisorLineGroupName}
+                onChange={(e) => setAdvisorLineGroupName(e.target.value)}
+                placeholder={`เช่น กลุ่มผู้ปกครองห้อง ${advisorRoom || "ม.2/1"}`}
+                className="w-full px-3 py-2 rounded-lg bg-background border border-input text-xs text-foreground"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-foreground mb-1">
+                LINE Bot Channel Access Token (เว้นว่างได้หากใช้บอทกลาง)
+              </label>
+              <input
+                type="password"
+                value={advisorLineChannelAccessToken}
+                onChange={(e) => setAdvisorLineChannelAccessToken(e.target.value)}
+                placeholder="วาง Channel Access Token ของบอทในกลุ่มห้องที่ปรึกษา"
+                className="w-full px-3 py-2 rounded-lg bg-background border border-input text-xs font-mono text-foreground"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-foreground mb-1">
+                LINE Group ID ของห้องที่ปรึกษา (พิมพ์ "รหัสกลุ่ม" ในกลุ่มไลน์)
+              </label>
+              <input
+                type="text"
+                value={advisorLineGroupId}
+                onChange={(e) => setAdvisorLineGroupId(e.target.value)}
+                placeholder="เช่น C1a2b3c4d5e6f7890..."
+                className="w-full px-3 py-2 rounded-lg bg-background border border-input text-xs font-mono text-foreground"
+              />
+            </div>
           </div>
 
           <div className="flex items-center gap-2.5 pt-2">

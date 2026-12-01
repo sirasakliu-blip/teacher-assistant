@@ -7,6 +7,7 @@ import {
   getTeacherSchedule,
   normalizeGradeRoom,
 } from "@/lib/firestore";
+import { sendLineGroupNotification } from "@/lib/line-notify";
 import type { Class, DayOfWeek, ScheduleItem } from "@/types";
 
 interface CreateAnnouncementModalProps {
@@ -121,6 +122,7 @@ export function CreateAnnouncementModal({
   const [loadingSchedule, setLoadingSchedule] = useState(false);
   const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([]);
   const [showOtherRoomSlots, setShowOtherRoomSlots] = useState(false);
+  const [sendToLineGroup, setSendToLineGroup] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const advisorRoom = defaultRoom || profile?.advisorRoom || profile?.gradeLevel || "ม.2/1";
@@ -135,6 +137,7 @@ export function CreateAnnouncementModal({
       setTargetType(advisorRoom ? "advisor" : "class");
       setSelectedSlotIds([]);
       setShowOtherRoomSlots(false);
+      setSendToLineGroup(true);
       if (classes.length > 0) {
         setSelectedClassId(classes[0].id);
       } else {
@@ -303,9 +306,52 @@ export function CreateAnnouncementModal({
           ? `วิชา ${className}${gradeLevel ? ` (${gradeLevel})` : ""}${periodLabel ? ` · ${periodLabel}` : ""}`
           : `ห้องที่ปรึกษา ${gradeLevel || advisorRoom}`;
 
+      // Push directly to the class's own LINE Group (or Advisor Room's LINE Group) if configured
+      let linePushNote = "";
+      if (sendToLineGroup) {
+        const lineTarget =
+          targetType === "class" && selectedClass?.lineGroupId && selectedClass.lineNotifyEnabled !== false
+            ? {
+                groupId: selectedClass.lineGroupId,
+                channelAccessToken: selectedClass.lineChannelAccessToken,
+                label: selectedClass.lineGroupName || `กลุ่ม LINE วิชา ${selectedClass.name}`,
+              }
+            : targetType === "advisor" && profile?.advisorLineGroupId
+            ? {
+                groupId: profile.advisorLineGroupId,
+                channelAccessToken: profile.advisorLineChannelAccessToken,
+                label: profile.advisorLineGroupName || `กลุ่ม LINE ห้อง ${advisorRoom}`,
+              }
+            : null;
+
+        if (lineTarget) {
+          const pushRes = await sendLineGroupNotification({
+            channelAccessToken: lineTarget.channelAccessToken,
+            groupId: lineTarget.groupId,
+            type: "announcement",
+            title: title.trim(),
+            content: content.trim(),
+            className: targetType === "class" ? className : `ห้องที่ปรึกษา ${advisorRoom}`,
+            gradeLevel,
+            periodLabel,
+            teacherName,
+            priority,
+          });
+          if (pushRes.ok) {
+            linePushNote = ` และส่งเข้า ${lineTarget.label} เรียบร้อยแล้ว`;
+          } else {
+            toast({
+              variant: "destructive",
+              title: "บันทึกประกาศแล้ว แต่ส่งเข้ากลุ่ม LINE ไม่สำเร็จ",
+              description: pushRes.error,
+            });
+          }
+        }
+      }
+
       toast({
         title: "เผยแพร่ประกาศสำเร็จ",
-        description: `ผู้ปกครองและนักเรียน${targetLabel} สามารถเปิดดูผ่าน LINE ได้ทันที`,
+        description: `เผยแพร่ประกาศถึง${targetLabel}${linePushNote}`,
       });
 
       onSuccess?.();
@@ -617,14 +663,66 @@ export function CreateAnnouncementModal({
             />
           </div>
 
-          <div className="p-3 rounded-lg bg-muted/60 border border-border text-[11px] text-muted-foreground space-y-1">
-            <p className="font-semibold text-foreground flex items-center gap-1.5">
-              <i className="fa-brands fa-line text-primary" />
-              การแจ้งเตือนผู้ปกครองและนักเรียน
-            </p>
-            <p>
-              เมื่อกดเผยแพร่ ระบบจะแสดงประกาศนี้เฉพาะในห้องที่ปรึกษาหรือวิชาที่เลือก ผู้ปกครองสามารถเปิดดูผ่าน LINE ได้ทันที
-            </p>
+          <div className="p-3 rounded-lg bg-muted/60 border border-border text-[11px] text-muted-foreground space-y-2">
+            {targetType === "class" ? (
+              selectedClass?.lineGroupId && selectedClass.lineNotifyEnabled !== false ? (
+                <label className="flex items-start gap-2.5 cursor-pointer text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={sendToLineGroup}
+                    onChange={(e) => setSendToLineGroup(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-primary cursor-pointer shrink-0"
+                  />
+                  <div>
+                    <span className="font-semibold flex items-center gap-1.5">
+                      <i className="fa-brands fa-line text-emerald-600 text-sm" />
+                      ส่งแจ้งเตือนเข้ากลุ่ม LINE ของวิชานี้ทันที
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground mt-0.5">
+                      กลุ่มเป้าหมาย: <strong>{selectedClass.lineGroupName || selectedClass.lineGroupId}</strong>
+                    </span>
+                  </div>
+                </label>
+              ) : (
+                <div className="space-y-1">
+                  <p className="font-semibold text-foreground flex items-center gap-1.5">
+                    <i className="fa-brands fa-line text-muted-foreground" />
+                    วิชานี้ยังไม่ได้เชื่อมกลุ่ม LINE ประจำวิชา
+                  </p>
+                  <p>
+                    หากต้องการให้ประกาศเด้งเข้าแชทกลุ่มของวิชานี้โดยตรง ให้เข้าไปในห้องเรียน <strong>{selectedClass?.name}</strong> แล้วกดปุ่ม <strong>&ldquo;ตั้งค่ากลุ่ม LINE วิชานี้&rdquo;</strong> เพื่อใส่ Token บอทและ Group ID
+                  </p>
+                </div>
+              )
+            ) : profile?.advisorLineGroupId ? (
+              <label className="flex items-start gap-2.5 cursor-pointer text-foreground">
+                <input
+                  type="checkbox"
+                  checked={sendToLineGroup}
+                  onChange={(e) => setSendToLineGroup(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-primary cursor-pointer shrink-0"
+                />
+                <div>
+                  <span className="font-semibold flex items-center gap-1.5">
+                    <i className="fa-brands fa-line text-emerald-600 text-sm" />
+                    ส่งแจ้งเตือนเข้ากลุ่ม LINE ห้องที่ปรึกษาทันที
+                  </span>
+                  <span className="block text-[11px] text-muted-foreground mt-0.5">
+                    กลุ่มเป้าหมาย: <strong>{profile.advisorLineGroupName || profile.advisorLineGroupId}</strong>
+                  </span>
+                </div>
+              </label>
+            ) : (
+              <div className="space-y-1">
+                <p className="font-semibold text-foreground flex items-center gap-1.5">
+                  <i className="fa-brands fa-line text-primary" />
+                  การแจ้งเตือนกลุ่ม LINE ห้องที่ปรึกษา
+                </p>
+                <p>
+                  ผู้ปกครองสามารถเปิดดูผ่านสมุดพก LINE ได้ทันที หรือตั้งค่า Token/Group ID กลุ่มห้องที่ปรึกษาได้ที่ปุ่ม <strong>&ldquo;แก้ไขห้องที่ปรึกษา / ข้อมูลติดต่อ&rdquo;</strong> เพื่อให้ส่งเข้าแชทกลุ่มโดยตรง
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Action buttons */}
