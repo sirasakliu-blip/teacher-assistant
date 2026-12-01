@@ -198,27 +198,6 @@ export default function TeacherClass() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-[100dvh] w-full bg-background flex items-center justify-center">
-        <div className="flex items-center gap-3 text-muted-foreground">
-          <i className="fa-solid fa-circle-notch fa-spin text-primary text-xl" /> กำลังโหลด...
-        </div>
-      </div>
-    );
-  }
-
-  if (!cls) {
-    return (
-      <div className="min-h-[100dvh] w-full bg-background flex flex-col items-center justify-center gap-4">
-        <p className="text-muted-foreground">ไม่พบห้องเรียนนี้</p>
-        <Link href="/teacher" className="text-primary font-semibold hover:underline">
-          กลับหน้าห้องเรียน
-        </Link>
-      </div>
-    );
-  }
-
   const attendanceMap = useMemo(() => {
     const map = new Map<string, Attendance>();
     attendance.forEach((a) => {
@@ -229,11 +208,6 @@ export default function TeacherClass() {
     });
     return map;
   }, [attendance]);
-
-  const rosterSize = Math.max(cls.studentIds.length, students.length);
-  const checkedInToday = attendance.filter((a) => a.status !== "absent").length;
-  const todayRate = rosterSize > 0 ? Math.min(100, Math.round((checkedInToday / rosterSize) * 100)) : 0;
-  const qrValue = session ? `EDUCONNECT360:${cls.id}:${session.id}` : "";
 
   const filteredStudents = useMemo(() => {
     if (!searchQuery.trim()) return students;
@@ -271,6 +245,32 @@ export default function TeacherClass() {
     const pending = Math.max(0, students.length - (present + late + excused + absent));
     return { present, late, excused, absent, pending };
   }, [students, attendanceMap]);
+
+  if (loading) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-background flex items-center justify-center">
+        <div className="flex items-center gap-3 text-muted-foreground">
+          <i className="fa-solid fa-circle-notch fa-spin text-primary text-xl" /> กำลังโหลด...
+        </div>
+      </div>
+    );
+  }
+
+  if (!cls) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-background flex flex-col items-center justify-center gap-4">
+        <p className="text-muted-foreground">ไม่พบห้องเรียนนี้</p>
+        <Link href="/teacher" className="text-primary font-semibold hover:underline">
+          กลับหน้าห้องเรียน
+        </Link>
+      </div>
+    );
+  }
+
+  const rosterSize = Math.max((cls.studentIds || []).length, students.length);
+  const checkedInToday = attendance.filter((a) => a.status !== "absent").length;
+  const todayRate = rosterSize > 0 ? Math.min(100, Math.round((checkedInToday / rosterSize) * 100)) : 0;
+  const qrValue = session ? `EDUCONNECT360:${cls.id}:${session.id}` : "";
 
   return (
     <div className="min-h-[100dvh] w-full bg-background overflow-x-clip font-sans">
