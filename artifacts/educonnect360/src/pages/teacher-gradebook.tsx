@@ -435,7 +435,7 @@ export default function TeacherGradebook() {
                           &ldquo;{submission.content}&rdquo;
                         </p>
                       ) : !(submission?.attachments && submission.attachments.length > 0) && !submission?.fileName ? (
-                        <span className="text-muted-foreground/60">— ยังไม่มีไฟล์ —</span>
+                        <span className="text-muted-foreground/75 italic">ยังไม่ได้ส่งในระบบ (ให้คะแนนได้เลย)</span>
                       ) : null}
                     </div>
 
@@ -445,10 +445,10 @@ export default function TeacherGradebook() {
                         type="button"
                         onClick={() => openReviewModal(student, submission)}
                         className="px-2.5 py-1.5 rounded-lg border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold transition inline-flex items-center gap-1 cursor-pointer"
-                        title="เปิดดูงานที่ส่งและเลือกให้คะแนน"
+                        title="ตรวจงานหรือให้คะแนนได้ทันที แม้เด็กไม่ได้ส่งไฟล์ในเว็บ"
                       >
                         <i className="fa-solid fa-clipboard-check text-[11px]" />
-                        <span>ตรวจ/เลือกคะแนน</span>
+                        <span>ตรวจ / ให้คะแนน</span>
                       </button>
 
                       {currentScore !== null && currentScore !== undefined && !isEditing ? (
@@ -584,7 +584,7 @@ export default function TeacherGradebook() {
                   </p>
                 ) : !(sub?.attachments && sub.attachments.length > 0) && !sub?.fileName ? (
                   <p className="text-xs text-muted-foreground italic">
-                    นักเรียนยังไม่ได้แนบไฟล์หรือพิมพ์คำตอบในระบบ
+                    นักเรียนยังไม่ได้ส่งไฟล์ในระบบ (กรณีส่งงานกับครูโดยตรงหรือไม่มีโทรศัพท์ ครูสามารถพิมพ์ให้คะแนนด้านล่างได้ทันที)
                   </p>
                 ) : null}
               </div>
