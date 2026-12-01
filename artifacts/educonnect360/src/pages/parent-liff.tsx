@@ -490,13 +490,18 @@ export default function ParentLiff() {
                           <p className="text-base font-bold text-slate-900 leading-tight">
                             {std.fullName || std.displayName}
                           </p>
-                          <div className="flex items-center gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
                             <span className="font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                               รหัส: {std.studentId}
                             </span>
                             <span className="text-slate-500">
                               {std.gradeLevel || "มัธยมศึกษา"}
                             </span>
+                            {std.schoolName && (
+                              <span className="text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200 font-medium">
+                                {std.schoolName}
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -554,6 +559,11 @@ export default function ParentLiff() {
                 <span className="text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg">
                   ชั้น: {currentSummary.gradeLevel || "มัธยมศึกษา"}
                 </span>
+                {currentSummary.schoolName && (
+                  <span className="text-teal-800 bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200 font-semibold">
+                    {currentSummary.schoolName}
+                  </span>
+                )}
                 {currentSummary.gpa !== undefined && (
                   <span className="font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
                     GPA: {Number(currentSummary.gpa).toFixed(2)}
@@ -1110,6 +1120,7 @@ export default function ParentLiff() {
                 {/* Daily Period Timetable */}
                 <StudentSchedulePanel
                   gradeLevel={currentSummary.gradeLevel}
+                  schoolId={currentSummary.schoolId}
                   studentClasses={studentClasses}
                   readOnly={true}
                 />
@@ -1205,6 +1216,12 @@ export default function ParentLiff() {
                               {ann.className && (
                                 <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-100 text-indigo-800">
                                   {ann.className}
+                                </span>
+                              )}
+                              {ann.periodLabel && (
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800">
+                                  <i className="fa-regular fa-clock mr-1" />
+                                  {ann.periodLabel}
                                 </span>
                               )}
                             </div>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getSchoolAiAgents } from "@/lib/firestore";
 import { openAgent, copyToClipboard } from "@/lib/ai-assistant";
 import { useToast } from "@/hooks/use-toast";
 import type { LeaveRequest } from "@/types";
@@ -51,7 +52,8 @@ export function LeaveDocumentModal({
     const promptText = `ช่วยร่างใบลา${leaveTypeTh} ตั้งแต่ ${startStr} ถึง ${endStr} เหตุผล ${reasonStr} ตามระเบียบสำนักนายกรัฐมนตรีว่าด้วยการลาของข้าราชการ พ.ศ. 2555 และออกเป็นไฟล์ Word`;
 
     await copyToClipboard(promptText);
-    openAgent("docs", promptText);
+    const agents = await getSchoolAiAgents(leave.schoolId).catch(() => undefined);
+    await openAgent("general", promptText, agents);
     toast({
       title: "คัดลอกคำสั่งแล้ว",
       description: "นำไปวาง (Ctrl+V) ในหน้าต่างแชต LangMind ที่เปิดขึ้นได้ทันทีครับ",

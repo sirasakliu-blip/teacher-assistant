@@ -1,13 +1,12 @@
 import { useState, useEffect } from "react";
 import type { ScheduleItem, DayOfWeek, User } from "@/types";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   getClassSchedule,
   saveClassSchedule,
-  generateDefaultSchedule,
   getAllTeachers,
   getTeacherSchedule,
   saveTeacherSchedule,
-  generateDefaultTeacherSchedule,
 } from "@/lib/firestore";
 import { useToast } from "@/hooks/use-toast";
 
@@ -39,6 +38,7 @@ const COLOR_CLASSES: Record<string, { bg: string; text: string; border: string; 
 };
 
 export function AdminScheduleManager() {
+  const { profile } = useAuth();
   const { toast } = useToast();
   // Type switcher: Student Timetable vs Teacher Teaching Schedule
   const [scheduleType, setScheduleType] = useState<"student" | "teacher">("student");
@@ -65,11 +65,11 @@ export function AdminScheduleManager() {
 
   const activeGradeKey = customRoom.trim() || selectedGrade;
 
-  // Load teachers on mount
+  // Load teachers on mount (scoped to school)
   useEffect(() => {
     async function loadTeachers() {
       try {
-        const list = await getAllTeachers();
+        const list = await getAllTeachers(profile?.schoolId);
         setTeachers(list);
         if (list.length > 0 && !selectedTeacherId) {
           setSelectedTeacherId(list[0].id);
@@ -80,7 +80,7 @@ export function AdminScheduleManager() {
       }
     }
     loadTeachers();
-  }, []);
+  }, [profile?.schoolId]);
 
   // Sync selectedTeacher when selectedTeacherId changes
   useEffect(() => {
@@ -97,12 +97,17 @@ export function AdminScheduleManager() {
         let items: ScheduleItem[];
         if (scheduleType === "teacher") {
           if (selectedTeacherId) {
-            items = await getTeacherSchedule(selectedTeacherId, selectedTeacher);
+            items = await getTeacherSchedule(
+              selectedTeacherId,
+              selectedTeacher
+                ? { ...selectedTeacher, schoolId: selectedTeacher.schoolId || profile?.schoolId }
+                : { schoolId: profile?.schoolId },
+            );
           } else {
             items = [];
           }
         } else {
-          items = await getClassSchedule(activeGradeKey);
+          items = await getClassSchedule(activeGradeKey, [], profile?.schoolId);
         }
         if (isMounted) setScheduleItems(items);
       } catch (err) {
@@ -115,11 +120,22 @@ export function AdminScheduleManager() {
     return () => {
       isMounted = false;
     };
-  }, [scheduleType, activeGradeKey, selectedTeacherId, selectedTeacher]);
+  }, [scheduleType, activeGradeKey, selectedTeacherId, selectedTeacher, profile?.schoolId]);
 
   const currentDayItems = scheduleItems
     .filter((it) => it.day === selectedDay)
     .sort((a, b) => a.period - b.period);
+
+  const ADMIN_PERIOD_TIMES: Record<number, { start: string; end: string }> = {
+    1: { start: "08:30", end: "09:20" },
+    2: { start: "09:20", end: "10:10" },
+    3: { start: "10:20", end: "11:10" },
+    4: { start: "11:10", end: "12:00" },
+    5: { start: "13:00", end: "13:50" },
+    6: { start: "13:50", end: "14:40" },
+    7: { start: "14:40", end: "15:30" },
+    8: { start: "15:30", end: "16:20" },
+  };
 
   async function handleSaveAll() {
     setSaving(true);
@@ -127,13 +143,13 @@ export function AdminScheduleManager() {
       if (scheduleType === "teacher") {
         if (!selectedTeacherId) return;
         const tName = selectedTeacher?.fullName || selectedTeacher?.displayName || "คุณครู";
-        await saveTeacherSchedule(selectedTeacherId, scheduleItems, tName);
+        await saveTeacherSchedule(selectedTeacherId, scheduleItems, tName, profile?.schoolId);
         toast({
           title: "บันทึกตารางสอนสำเร็จ",
           description: `ตารางสอนของคุณครู ${tName} ถูกบันทึกเรียบร้อยแล้ว`,
         });
       } else {
-        await saveClassSchedule(activeGradeKey, scheduleItems);
+        await saveClassSchedule(activeGradeKey, scheduleItems, profile?.schoolId);
         toast({
           title: "บันทึกตารางเรียนสำเร็จ",
           description: `ตารางเรียนของ ${activeGradeKey} ถูกบันทึกและอัปเดตเรียบร้อยแล้ว`,
@@ -150,38 +166,37 @@ export function AdminScheduleManager() {
     }
   }
 
-  async function handleResetDefault() {
+  async function handleClearAll() {
+    if (scheduleItems.length === 0) return;
     if (scheduleType === "teacher") {
       const tName = selectedTeacher?.fullName || selectedTeacher?.displayName || "คุณครู";
-      if (!confirm(`คุณต้องการโหลดตารางสอนมาตรฐานสำหรับคุณครู ${tName} หรือไม่?`)) return;
-      const defaults = generateDefaultTeacherSchedule(selectedTeacher || { displayName: tName });
-      setScheduleItems(defaults);
+      if (!confirm(`ต้องการล้างข้อมูลตารางสอนทั้งหมดของคุณครู ${tName} ใช่หรือไม่?`)) return;
+      setScheduleItems([]);
       try {
-        await saveTeacherSchedule(selectedTeacherId, defaults, tName);
+        await saveTeacherSchedule(selectedTeacherId, [], tName, profile?.schoolId);
         toast({
-          title: "โหลดตารางสอนมาตรฐานสำเร็จ",
-          description: `โหลดข้อมูลตารางสอนมาตรฐานสำหรับ ${tName} เรียบร้อยแล้ว`,
+          title: "ล้างตารางสอนสำเร็จ",
+          description: `ล้างข้อมูลตารางสอนของ ${tName} เรียบร้อยแล้ว`,
         });
-      } catch (err) {
+      } catch {
         toast({
           variant: "destructive",
-          title: "รีเซ็ตไม่สำเร็จ",
+          title: "ล้างตารางไม่สำเร็จ",
         });
       }
     } else {
-      if (!confirm(`คุณต้องการโหลดข้อมูลตารางเรียนมาตรฐานสำหรับ ${selectedGrade} หรือไม่? ข้อมูลเดิมจะถูกเขียนทับ`)) return;
-      const defaults = generateDefaultSchedule(selectedGrade);
-      setScheduleItems(defaults);
+      if (!confirm(`ต้องการล้างข้อมูลตารางเรียนทั้งหมดของ ${activeGradeKey} ใช่หรือไม่?`)) return;
+      setScheduleItems([]);
       try {
-        await saveClassSchedule(activeGradeKey, defaults);
+        await saveClassSchedule(activeGradeKey, [], profile?.schoolId);
         toast({
-          title: "โหลดตารางมาตรฐานสำเร็จ",
-          description: `โหลดข้อมูลตารางเรียนมาตรฐานระดับชั้น ${selectedGrade} เรียบร้อยแล้ว`,
+          title: "ล้างตารางเรียนสำเร็จ",
+          description: `ล้างข้อมูลตารางเรียนของ ${activeGradeKey} เรียบร้อยแล้ว`,
         });
-      } catch (err) {
+      } catch {
         toast({
           variant: "destructive",
-          title: "รีเซ็ตไม่สำเร็จ",
+          title: "ล้างตารางไม่สำเร็จ",
         });
       }
     }
@@ -191,21 +206,24 @@ export function AdminScheduleManager() {
     e.preventDefault();
     if (!editingItem) return;
 
-    let updated: ScheduleItem[];
-    if (isAddingNew) {
-      const newItem: ScheduleItem = {
-        ...editingItem,
-        id: `${editingItem.day}_p${editingItem.period}_${Date.now()}`,
-      };
-      updated = [...scheduleItems, newItem];
-    } else {
-      updated = scheduleItems.map((it) => (it.id === editingItem.id ? editingItem : it));
-    }
+    const savedItem: ScheduleItem = {
+      ...editingItem,
+      id:
+        !isAddingNew && (editingItem.id.startsWith("custom_") || /_\d{10,}$/.test(editingItem.id))
+          ? editingItem.id
+          : `custom_${editingItem.day}_p${editingItem.period}_${Date.now()}`,
+    };
 
-    setScheduleItems(updated);
+    const withoutCollision = scheduleItems.filter((it) => {
+      if (!isAddingNew && it.id === editingItem.id) return false;
+      if (it.day === savedItem.day && it.period === savedItem.period) return false;
+      return true;
+    });
+
+    setScheduleItems([...withoutCollision, savedItem]);
     setEditingItem(null);
     setIsAddingNew(false);
-    toast({ title: "อัปเดตข้อมูลคาบเรียนแล้ว (อย่าลืมกดบันทึกตารางเรียนด้านบน)" });
+    toast({ title: "อัปเดตข้อมูลคาบเรียนแล้ว (อย่าลืมกดปุ่มบันทึกตารางด้านบน)" });
   }
 
   function handleDeleteItem(itemId: string) {
@@ -276,24 +294,23 @@ export function AdminScheduleManager() {
           </div>
           <p className="text-xs text-slate-500">
             {scheduleType === "teacher"
-              ? "แอดมินสามารถจัดคาบสอน ระบุห้องที่ครูต้องไปสอน (เช่น ม.2/1, ม.3/2) และเวลาเรียนให้คุณครูแต่ละท่านได้โดยตรง"
-              : "ระบบสร้างตารางเรียนมาตรฐานชั้น ม.1 ถึง ม.6 ไว้ให้เรียบร้อยแล้ว แอดมินสามารถเลือกชั้นปีเพื่อดู ปรับแต่ง เพิ่ม/แก้ไขวิชา หรือระบุเป็นห้องเฉพาะได้"}
+              ? "จัดคาบสอนจริง ระบุห้องเรียน (เช่น ม.2/1, ม.3/2) และเวลาเรียนให้คุณครูแต่ละท่านโดยตรง (ซิงก์กับหน้าประกาศวิชาที่สอนอัตโนมัติ)"
+              : "จัดตารางเรียนจริงของแต่ละระดับชั้นหรือห้องเรียน เมื่อระบุชื่อครูผู้สอน ระบบจะซิงก์เข้าตารางสอนของคุณครูท่านนั้นอัตโนมัติ"}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            onClick={handleResetDefault}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
-            title="รีเซ็ตเป็นตารางมาตรฐาน"
-          >
-            <i className="fa-solid fa-arrow-rotate-left text-slate-500" />
-            <span>
-              {scheduleType === "teacher"
-                ? `โหลดตารางสอนมาตรฐาน (${activeTargetName})`
-                : `โหลดตารางมาตรฐาน ${selectedGrade}`}
-            </span>
-          </button>
+          {scheduleItems.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearAll}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-rose-50 hover:text-rose-600 text-slate-700 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+              title="ล้างตารางทั้งหมด"
+            >
+              <i className="fa-solid fa-trash-can" />
+              <span>ล้างตารางทั้งหมด</span>
+            </button>
+          )}
           <button
             onClick={handleSaveAll}
             disabled={saving}
@@ -454,44 +471,65 @@ export function AdminScheduleManager() {
             </button>
 
             <button
+              type="button"
               onClick={() => {
+                const usedPeriods = new Set(currentDayItems.map((i) => i.period));
+                let nextP = 1;
+                while (usedPeriods.has(nextP) && nextP < 8) nextP += 1;
+                const pt = ADMIN_PERIOD_TIMES[nextP] || { start: "08:30", end: "09:20" };
                 setIsAddingNew(true);
                 setEditingItem({
-                  id: `new_${Date.now()}`,
+                  id: `custom_${selectedDay}_p${nextP}_${Date.now()}`,
                   day: selectedDay,
-                  period: currentDayItems.length + 1,
-                  startTime: "08:30",
-                  endTime: "09:20",
+                  period: nextP,
+                  startTime: pt.start,
+                  endTime: pt.end,
                   subjectName: "",
                   subjectCode: "",
-                  teacherName: "",
-                  room: `ห้อง ${activeGradeKey}`,
+                  teacherName: scheduleType === "teacher" ? activeTargetName : "",
+                  room: scheduleType === "teacher" ? "" : `ห้อง ${activeGradeKey}`,
                   color: "emerald",
                 });
               }}
               className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold border border-emerald-200 transition flex items-center gap-1.5 cursor-pointer"
             >
               <i className="fa-solid fa-plus" />
-              <span>เพิ่มคาบเรียน</span>
+              <span>{scheduleType === "teacher" ? "เพิ่มคาบสอน" : "เพิ่มคาบเรียน"}</span>
             </button>
           </div>
         </div>
 
         {loading ? (
           <div className="py-16 text-center text-slate-400 text-sm">
-            <i className="fa-solid fa-circle-notch fa-spin mr-2" /> กำลังโหลดตารางเรียน {activeGradeKey}...
+            <i className="fa-solid fa-circle-notch fa-spin mr-2" /> กำลังโหลดตาราง {activeTargetName}...
           </div>
         ) : viewMode === "daily" ? (
           currentDayItems.length === 0 ? (
-            <div className="py-12 text-center text-slate-400">
-              <i className="fa-solid fa-calendar-xmark text-3xl mb-2 text-slate-300 block" />
-              ไม่มีคาบเรียนในวันนี้
-              <div className="mt-3">
+            <div className="py-12 text-center text-slate-400 space-y-2">
+              <i className="fa-solid fa-calendar-xmark text-3xl text-slate-300 block" />
+              <p className="text-sm font-semibold text-slate-700">ยังไม่มีคาบเรียนในวันนี้</p>
+              <div className="pt-2">
                 <button
-                  onClick={handleResetDefault}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                  type="button"
+                  onClick={() => {
+                    setIsAddingNew(true);
+                    setEditingItem({
+                      id: `custom_${selectedDay}_p1_${Date.now()}`,
+                      day: selectedDay,
+                      period: 1,
+                      startTime: "08:30",
+                      endTime: "09:20",
+                      subjectName: "",
+                      subjectCode: "",
+                      teacherName: scheduleType === "teacher" ? activeTargetName : "",
+                      room: scheduleType === "teacher" ? "" : `ห้อง ${activeGradeKey}`,
+                      color: "emerald",
+                    });
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  โหลดตารางมาตรฐาน
+                  <i className="fa-solid fa-plus" />
+                  <span>{scheduleType === "teacher" ? "เพิ่มคาบสอนใหม่" : "เพิ่มคาบเรียนใหม่"}</span>
                 </button>
               </div>
             </div>
@@ -585,7 +623,7 @@ export function AdminScheduleManager() {
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                 <tr>
                   <th className="py-3 px-3 w-28">วัน</th>
-                  {[1, 2, 3, 4, 5, 6, 7].map((p) => (
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => (
                     <th key={p} className="py-3 px-2 text-center">
                       คาบ {p}
                     </th>
@@ -598,7 +636,7 @@ export function AdminScheduleManager() {
                   return (
                     <tr key={d.key} className="hover:bg-slate-50/50 transition">
                       <td className="py-3 px-3 font-bold text-slate-800">{d.thai}</td>
-                      {[1, 2, 3, 4, 5, 6, 7].map((p) => {
+                      {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => {
                         const item = dayItems.find((it) => it.period === p);
                         if (!item) {
                           return (
@@ -671,12 +709,21 @@ export function AdminScheduleManager() {
                   <label className="block font-semibold mb-1 text-slate-700">คาบที่</label>
                   <select
                     value={editingItem.period}
-                    onChange={(e) => setEditingItem({ ...editingItem, period: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const nextP = Number(e.target.value);
+                      const pt = ADMIN_PERIOD_TIMES[nextP];
+                      setEditingItem({
+                        ...editingItem,
+                        period: nextP,
+                        startTime: pt ? pt.start : editingItem.startTime,
+                        endTime: pt ? pt.end : editingItem.endTime,
+                      });
+                    }}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-800"
                   >
-                    {[1, 2, 3, 4, 5, 6, 7].map((p) => (
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => (
                       <option key={p} value={p}>
-                        คาบ {p}
+                        คาบ {p} ({ADMIN_PERIOD_TIMES[p]?.start}–{ADMIN_PERIOD_TIMES[p]?.end})
                       </option>
                     ))}
                   </select>

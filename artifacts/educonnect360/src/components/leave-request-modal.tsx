@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useToast } from "@/hooks/use-toast";
-import { createLeaveRequest } from "@/lib/firestore";
+import { createLeaveRequest, getSchoolAiAgents } from "@/lib/firestore";
 import { openAgent, copyToClipboard } from "@/lib/ai-assistant";
 import type { LeaveRequest, User } from "@/types";
 
@@ -29,9 +29,9 @@ export function LeaveRequestModal({
 
   const [prefix, setPrefix] = useState("เด็กชาย");
   const [studentName, setStudentName] = useState(defaultStudentName || (submittedByRole === "student" ? user.displayName : ""));
-  const [studentGrade, setStudentGrade] = useState("");
+  const [studentGrade, setStudentGrade] = useState(user.gradeLevel || "");
   const [studentNumber, setStudentNumber] = useState("");
-  const [writtenAt, setWrittenAt] = useState("โรงเรียน");
+  const [writtenAt, setWrittenAt] = useState(user.schoolName || "โรงเรียน");
   const [type, setType] = useState<"sick" | "business">("sick");
   const [reason, setReason] = useState("");
   const [startDate, setStartDate] = useState(todayISODate());
@@ -55,7 +55,8 @@ export function LeaveRequestModal({
     const promptText = `ช่วยร่างใบลา${leaveTypeTh} ตั้งแต่ ${startStr} ถึง ${endStr} เหตุผล ${reasonStr} ตามระเบียบสำนักนายกรัฐมนตรีว่าด้วยการลาของข้าราชการ พ.ศ. 2555 และออกเป็นไฟล์ Word`;
 
     await copyToClipboard(promptText);
-    openAgent("docs", promptText);
+    const agents = await getSchoolAiAgents(user.schoolId).catch(() => undefined);
+    await openAgent("general", promptText, agents);
     toast({
       title: "คัดลอกคำสั่งแล้ว",
       description: "นำไปวาง (Ctrl+V) ในหน้าต่างแชต LangMind ที่เปิดขึ้นได้ทันทีครับ",
@@ -82,6 +83,8 @@ export function LeaveRequestModal({
     try {
       const studentId = defaultStudentId || (submittedByRole === "student" ? user.id : user.id);
       const leave = await createLeaveRequest({
+        schoolId: user.schoolId,
+        schoolName: user.schoolName,
         studentId,
         studentName: studentName.trim(),
         prefix,

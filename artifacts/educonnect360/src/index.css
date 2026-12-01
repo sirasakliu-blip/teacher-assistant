@@ -79,102 +79,73 @@
   100% { opacity: 1; transform: translateY(0); }
 }
 
-/* LIGHT MODE */
+/* LIGHT MODE — Grounded warm paper neutral + authoritative forest green accent */
 :root {
-  --button-outline: rgba(0, 0, 0, 0.1);
-  --badge-outline: rgba(0, 0, 0, 0.05);
+  --button-outline: rgba(15, 23, 42, 0.08);
+  --badge-outline: rgba(15, 23, 42, 0.06);
 
-  /* Automatic computation of border around primary / danger buttons */
-  --opaque-button-border-intensity: -8; /* In terms of percentages */
+  --opaque-button-border-intensity: -8;
 
-  /* Backgrounds applied on top of other backgrounds when hovered/active */
-  --elevate-1: rgba(0, 0, 0, 0.03);
-  --elevate-2: rgba(0, 0, 0, 0.08);
+  --elevate-1: rgba(15, 23, 42, 0.03);
+  --elevate-2: rgba(15, 23, 42, 0.07);
 
-  --background: 140 45% 97%;
+  --background: 45 20% 97.5%;
+  --foreground: 160 28% 11%;
 
-  --foreground: 160 30% 12%;
-
-  --border: 142 30% 85%;
+  --border: 150 12% 87%;
 
   --card: 0 0% 100%;
+  --card-foreground: 160 28% 11%;
+  --card-border: 150 12% 88%;
 
-  --card-foreground: 160 30% 12%;
-
-  --card-border: 142 30% 88%;
-
-  --sidebar: 152 40% 96%;
-
-  --sidebar-foreground: 160 30% 12%;
-
-  --sidebar-border: 142 30% 87%;
-
-  --sidebar-primary: 152 65% 30%;
-
+  --sidebar: 45 18% 96%;
+  --sidebar-foreground: 160 28% 11%;
+  --sidebar-border: 150 12% 87%;
+  --sidebar-primary: 154 58% 27%;
   --sidebar-primary-foreground: 0 0% 100%;
-
-  --sidebar-accent: 142 45% 92%;
-
-  --sidebar-accent-foreground: 152 65% 22%;
-
-  --sidebar-ring: 152 65% 40%;
+  --sidebar-accent: 150 24% 92%;
+  --sidebar-accent-foreground: 154 58% 20%;
+  --sidebar-ring: 154 58% 34%;
 
   --popover: 0 0% 100%;
+  --popover-foreground: 160 28% 11%;
+  --popover-border: 150 12% 88%;
 
-  --popover-foreground: 160 30% 12%;
-
-  --popover-border: 142 30% 88%;
-
-  --primary: 152 65% 30%;
-
+  --primary: 154 58% 27%;
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 142 45% 92%;
+  --secondary: 150 16% 93%;
+  --secondary-foreground: 160 28% 16%;
 
-  --secondary-foreground: 152 65% 22%;
+  --muted: 45 14% 93.5%;
+  --muted-foreground: 160 12% 38%;
 
-  --muted: 140 25% 94%;
+  --accent: 150 28% 92%;
+  --accent-foreground: 154 58% 20%;
 
-  --muted-foreground: 160 15% 40%;
-
-  --accent: 84 55% 88%;
-
-  --accent-foreground: 152 65% 20%;
-
-  --destructive: 0 72% 51%;
-
+  --destructive: 0 70% 48%;
   --destructive-foreground: 0 0% 100%;
 
-  --input: 142 30% 88%;
-  --ring: 152 65% 40%;
-  --chart-1: 152 65% 35%;
-  --chart-2: 84 50% 55%;
-  --chart-3: 175 45% 40%;
-  --chart-4: 45 90% 55%;
-  --chart-5: 200 60% 45%;
+  --input: 150 12% 82%;
+  --ring: 154 58% 32%;
+  --chart-1: 154 58% 30%;
+  --chart-2: 172 45% 36%;
+  --chart-3: 38 82% 48%;
+  --chart-4: 215 55% 45%;
+  --chart-5: 0 65% 50%;
 
-  --app-font-sans: 'Inter', sans-serif;
+  --app-font-sans: 'IBM Plex Sans Thai', 'Inter', system-ui, -apple-system, sans-serif;
   --app-font-serif: Georgia, serif;
-  --app-font-mono: Menlo, monospace;
-  --radius: 0.5rem; /* 8px */
-  --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0); /*replace with H S L */
-  --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0); /*replace with H S L */
-  --shadow-sm:
-    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
-    0px 1px 2px -1px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow:
-    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
-    0px 1px 2px -1px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow-md:
-    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
-    0px 2px 4px -1px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow-lg:
-    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
-    0px 4px 6px -1px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow-xl:
-    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
-    0px 8px 10px -1px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow-2xl: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
+  --app-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --radius: 0.625rem; /* 10px base */
+  --shadow-2xs: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
+  --shadow-xs: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+  --shadow: 0 2px 6px -1px rgba(15, 23, 42, 0.07), 0 1px 3px -1px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 10px 24px -4px rgba(15, 23, 42, 0.10), 0 4px 8px -4px rgba(15, 23, 42, 0.04);
+  --shadow-xl: 0 16px 32px -6px rgba(15, 23, 42, 0.12), 0 6px 12px -4px rgba(15, 23, 42, 0.05);
+  --shadow-2xl: 0 24px 48px -12px rgba(15, 23, 42, 0.18);
   --tracking-normal: 0em;
   --spacing: 0.25rem;
 
@@ -303,24 +274,14 @@
   --chart-4: 45 90% 55%;
   --chart-5: 200 60% 55%;
 
-  --shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow-sm:
-    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
-    0px 1px 2px -1px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow:
-    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
-    0px 1px 2px -1px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow-md:
-    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
-    0px 2px 4px -1px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow-lg:
-    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
-    0px 4px 6px -1px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow-xl:
-    0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0),
-    0px 8px 10px -1px hsl(202.8169 89.1213% 53.1373% / 0);
-  --shadow-2xl: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
+  --shadow-2xs: 0 1px 2px 0 rgba(0, 0, 0, 0.25);
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.30);
+  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.35), 0 1px 2px -1px rgba(0, 0, 0, 0.25);
+  --shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.40), 0 1px 3px -1px rgba(0, 0, 0, 0.30);
+  --shadow-md: 0 4px 12px -2px rgba(0, 0, 0, 0.45), 0 2px 4px -2px rgba(0, 0, 0, 0.30);
+  --shadow-lg: 0 10px 24px -4px rgba(0, 0, 0, 0.50), 0 4px 8px -4px rgba(0, 0, 0, 0.35);
+  --shadow-xl: 0 16px 32px -6px rgba(0, 0, 0, 0.55), 0 6px 12px -4px rgba(0, 0, 0, 0.35);
+  --shadow-2xl: 0 24px 48px -12px rgba(0, 0, 0, 0.65);
 }
 
 @layer base {
@@ -329,26 +290,71 @@
   }
 
   body {
-    @apply font-sans antialiased bg-background text-foreground;
+    @apply font-sans antialiased bg-background text-foreground selection:bg-primary/15 selection:text-foreground;
+    line-height: 1.6;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
 }
 
 @layer utilities {
-  /* Glassmorphism surface helper for the green/white LMS theme - optimized for high-FPS rendering */
+  /* Grounded solid surface (replaces excessive backdrop-blur across cards while keeping class compatibility) */
   .glass-panel {
-    background: color-mix(in srgb, hsl(var(--card)) 85%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid color-mix(in srgb, hsl(var(--primary)) 16%, transparent);
-    transform: translateZ(0);
+    background-color: hsl(var(--card));
+    border: 1px solid hsl(var(--border));
+    box-shadow: var(--shadow-xs);
   }
 
   .dark .glass-panel {
-    background: color-mix(in srgb, hsl(var(--card)) 75%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid color-mix(in srgb, hsl(var(--primary)) 20%, transparent);
-    transform: translateZ(0);
+    background-color: hsl(var(--card));
+    border: 1px solid hsl(var(--border));
+    box-shadow: none;
+  }
+
+  /* Reserved strictly for sticky top navigation bar (R-10 glass dose cap = 1 element) */
+  .nav-frosted {
+    background-color: color-mix(in srgb, hsl(var(--card)) 90%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1px solid hsl(var(--border));
+  }
+
+  /* Semantic dark-mode surface harmonization for dense admin tables & cards */
+  .dark .admin-surface .bg-white {
+    background-color: hsl(var(--card));
+  }
+  .dark .admin-surface .bg-slate-50,
+  .dark .admin-surface .bg-slate-50\/50,
+  .dark .admin-surface .bg-slate-50\/80,
+  .dark .admin-surface .bg-slate-100 {
+    background-color: hsl(var(--muted));
+  }
+  .dark .admin-surface .border-slate-100,
+  .dark .admin-surface .border-slate-200,
+  .dark .admin-surface .border-slate-200\/80,
+  .dark .admin-surface .border-slate-300 {
+    border-color: hsl(var(--border));
+  }
+  .dark .admin-surface .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+  .dark .admin-surface .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+    border-color: hsl(var(--border));
+  }
+  .dark .admin-surface .text-slate-900,
+  .dark .admin-surface .text-slate-800,
+  .dark .admin-surface .text-slate-700 {
+    color: hsl(var(--foreground));
+  }
+  .dark .admin-surface .text-slate-600,
+  .dark .admin-surface .text-slate-500,
+  .dark .admin-surface .text-slate-400 {
+    color: hsl(var(--muted-foreground));
   }
 }
 

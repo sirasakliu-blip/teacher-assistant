@@ -138,7 +138,8 @@ export default function TeacherClass() {
       await updateOrSetStudentAttendance({
         classId: cls.id,
         sessionId: currentSession.id,
-        studentId: student.studentId || student.id,
+        studentId: student.id || student.studentId,
+        studentCode: student.studentId,
         studentName: student.fullName,
         date: currentSession.date,
         status,
@@ -222,14 +223,16 @@ export default function TeacherClass() {
     const map = new Map<string, Attendance>();
     attendance.forEach((a) => {
       if (a.studentId) map.set(String(a.studentId), a);
-      if (a.userId) map.set(String(a.userId), a);
+      const extra = a as unknown as { userId?: string; studentCode?: string };
+      if (extra.userId) map.set(String(extra.userId), a);
+      if (extra.studentCode) map.set(String(extra.studentCode), a);
     });
     return map;
   }, [attendance]);
 
   const rosterSize = Math.max(cls.studentIds.length, students.length);
-  const checkedInToday = attendance.length;
-  const todayRate = rosterSize > 0 ? Math.round((checkedInToday / rosterSize) * 100) : 0;
+  const checkedInToday = attendance.filter((a) => a.status !== "absent").length;
+  const todayRate = rosterSize > 0 ? Math.min(100, Math.round((checkedInToday / rosterSize) * 100)) : 0;
   const qrValue = session ? `EDUCONNECT360:${cls.id}:${session.id}` : "";
 
   const filteredStudents = useMemo(() => {
@@ -258,7 +261,7 @@ export default function TeacherClass() {
     let excused = 0;
     let absent = 0;
     students.forEach((s) => {
-      const att = attendanceMap.get(s.studentId || s.id);
+      const att = attendanceMap.get(s.id) || (s.studentId ? attendanceMap.get(s.studentId) : undefined);
       if (!att) return;
       if (att.status === "present") present++;
       else if (att.status === "late") late++;
@@ -270,11 +273,8 @@ export default function TeacherClass() {
   }, [students, attendanceMap]);
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden font-sans">
-      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[55%] h-[55%] bg-emerald-500/5 rounded-full blur-[120px] pointer-events-none" />
-
-      <nav className="w-full px-6 md:px-10 py-5 flex items-center justify-between relative z-10 glass-panel border-x-0 border-t-0 rounded-none">
+    <div className="min-h-[100dvh] w-full bg-background overflow-x-clip font-sans">
+      <nav className="sticky top-0 z-30 w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between nav-frosted">
         <Link href="/teacher" className="flex items-center gap-2 text-foreground font-semibold text-sm hover:text-primary transition-colors">
           <i className="fa-solid fa-arrow-left" /> ห้องเรียนของฉัน
         </Link>
@@ -527,7 +527,7 @@ export default function TeacherClass() {
                 </thead>
                 <tbody className="divide-y divide-border/50">
                   {filteredStudents.map((s, idx) => {
-                    const att = attendanceMap.get(s.studentId || s.id);
+                    const att = attendanceMap.get(s.id) || (s.studentId ? attendanceMap.get(s.studentId) : undefined);
                     const currentStatus = att?.status || "none";
                     const isMarking = markingStudentId === (s.studentId || s.id);
 
@@ -656,6 +656,10 @@ export default function TeacherClass() {
         onSuccess={async () => {
           const found = await getClassById(classId);
           setCls(found);
+          if (found) {
+            const studentList = await getClassStudents(found);
+            setStudents(studentList);
+          }
         }}
       />
 
@@ -763,7 +767,7 @@ export default function TeacherClass() {
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {kioskFilteredStudents.map((s) => {
-                    const att = attendanceMap.get(s.studentId || s.id);
+                    const att = attendanceMap.get(s.id) || (s.studentId ? attendanceMap.get(s.studentId) : undefined);
                     const isChecked = att && att.status === "present";
                     const isMarking = markingStudentId === (s.studentId || s.id);
 

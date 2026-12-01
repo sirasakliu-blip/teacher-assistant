@@ -187,6 +187,7 @@ function buildStudentReportFlexMessage(studentData, summaryData) {
     fullName: studentData.fullName || studentData.displayName || "\u0E19\u0E31\u0E01\u0E40\u0E23\u0E35\u0E22\u0E19",
     studentId: studentData.studentId || "-",
     gradeLevel: summary.gradeLevel || studentData.gradeLevel || "\u0E21\u0E31\u0E18\u0E22\u0E21\u0E28\u0E36\u0E01\u0E29\u0E32",
+    schoolName: summary.schoolName || studentData.schoolName || "",
     parentViewToken: summary.parentViewToken || studentData.parentViewToken
   };
   const attendanceStats = summary.attendanceStats || {
@@ -327,7 +328,7 @@ function buildStudentReportFlexMessage(studentData, summaryData) {
             contents: [
               {
                 type: "text",
-                text: student.fullName,
+                text: student.schoolName ? `${student.fullName} (${student.schoolName})` : student.fullName,
                 weight: "bold",
                 size: "xxl",
                 color: "#0f172a",

@@ -51,6 +51,8 @@ export function CreateClassModal({
         cover,
         teacherId,
         teacherName,
+        schoolId: profile?.schoolId,
+        schoolName: profile?.schoolName,
       });
 
       toast({

@@ -75,12 +75,16 @@ export function TeacherProfileModal({ open, onClose, onSuccess, targetUser }: Te
 
     setSubmitting(true);
     try {
-      await updateTeacherContactProfile(targetUid, {
-        displayName: displayName.trim(),
-        advisorRoom: advisorRoom.trim(),
-        phoneNumber: phoneNumber.trim(),
-        lineId: lineId.trim(),
-      });
+      await updateTeacherContactProfile(
+        targetUid,
+        {
+          displayName: displayName.trim(),
+          advisorRoom: advisorRoom.trim(),
+          phoneNumber: phoneNumber.trim(),
+          lineId: lineId.trim(),
+        },
+        targetUser?.schoolId || profile?.schoolId,
+      );
 
       if (refreshProfile) {
         await refreshProfile();

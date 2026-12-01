@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
-import { auth } from "@/lib/firebase";
+import { doc, setDoc, serverTimestamp } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 
@@ -52,14 +53,45 @@ export function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps)
 
     setSubmitting(true);
     try {
-      // Re-authenticate if user entered current password and email exists
+      // Re-authenticate if user entered current password and email exists (supporting short student IDs mapped to STD_PASS_*)
       if (currentPassword && firebaseUser.email) {
-        const credential = EmailAuthProvider.credential(firebaseUser.email, currentPassword);
-        await reauthenticateWithCredential(firebaseUser, credential);
+        const cleanCur = currentPassword.trim();
+        const candidateOld = Array.from(
+          new Set([
+            cleanCur,
+            `STD_PASS_${cleanCur}`,
+            cleanCur.padEnd(6, "0"),
+          ]),
+        ).filter((p) => p.length >= 6);
+
+        let reauthed = false;
+        let lastErr: unknown = null;
+        for (const cand of candidateOld) {
+          try {
+            const credential = EmailAuthProvider.credential(firebaseUser.email, cand);
+            await reauthenticateWithCredential(firebaseUser, credential);
+            reauthed = true;
+            break;
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        if (!reauthed && lastErr) {
+          throw lastErr;
+        }
       }
 
       // Update password in Firebase Auth
       await updatePassword(firebaseUser, newPassword);
+
+      // Sync updated password metadata in Firestore for student account lookup
+      if (db && profile?.id) {
+        await setDoc(
+          doc(db, "users", profile.id),
+          { rawPassword: newPassword, updatedAt: serverTimestamp() },
+          { merge: true },
+        ).catch(() => {});
+      }
 
       toast({
         title: "เปลี่ยนรหัสผ่านสำเร็จแล้ว 🎉",

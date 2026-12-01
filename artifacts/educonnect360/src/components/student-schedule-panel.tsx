@@ -1,17 +1,17 @@
 import { useState, useEffect } from "react";
 import type { ScheduleItem, DayOfWeek, Class } from "@/types";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   getClassSchedule,
   saveClassSchedule,
-  generateDefaultSchedule,
   getTeacherSchedule,
   saveTeacherSchedule,
-  generateDefaultTeacherSchedule,
 } from "@/lib/firestore";
 import { useToast } from "@/hooks/use-toast";
 
 interface StudentSchedulePanelProps {
   gradeLevel?: string | null;
+  schoolId?: string;
   studentClasses?: Class[];
   readOnly?: boolean;
   teacherId?: string;
@@ -71,12 +71,14 @@ function getPeriodStatus(item: ScheduleItem, currentDay: DayOfWeek): "ongoing" |
 
 export function StudentSchedulePanel({
   gradeLevel,
+  schoolId,
   studentClasses = [],
   readOnly = false,
   teacherId,
   teacherName,
   isTeacherTeachingSchedule = false,
 }: StudentSchedulePanelProps) {
+  const { profile } = useAuth();
   const { toast } = useToast();
   const todayDay = getTodayDayOfWeek();
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>(todayDay);
@@ -91,6 +93,7 @@ export function StudentSchedulePanel({
 
   const resolvedGrade = gradeLevel || (studentClasses.length > 0 ? studentClasses[0].gradeLevel : "ม.2/1");
   const resolvedTeacherName = teacherName || "คุณครูผู้สอน";
+  const resolvedSchoolId = schoolId || profile?.schoolId || studentClasses.find((c) => c.schoolId)?.schoolId;
 
   useEffect(() => {
     let isMounted = true;
@@ -99,9 +102,17 @@ export function StudentSchedulePanel({
       try {
         let items: ScheduleItem[];
         if (isTeacherTeachingSchedule && teacherId) {
-          items = await getTeacherSchedule(teacherId, { displayName: resolvedTeacherName }, studentClasses);
+          items = await getTeacherSchedule(
+            teacherId,
+            {
+              displayName: resolvedTeacherName,
+              fullName: profile?.fullName,
+              schoolId: resolvedSchoolId,
+            },
+            studentClasses,
+          );
         } else {
-          items = await getClassSchedule(resolvedGrade, studentClasses);
+          items = await getClassSchedule(resolvedGrade, studentClasses, resolvedSchoolId);
         }
         if (isMounted) setScheduleItems(items);
       } catch (err) {
@@ -114,7 +125,7 @@ export function StudentSchedulePanel({
     return () => {
       isMounted = false;
     };
-  }, [resolvedGrade, studentClasses, isTeacherTeachingSchedule, teacherId, resolvedTeacherName]);
+  }, [resolvedGrade, studentClasses, isTeacherTeachingSchedule, teacherId, resolvedTeacherName, resolvedSchoolId]);
 
   const currentDayItems = scheduleItems
     .filter((item) => item.day === selectedDay)
@@ -123,23 +134,43 @@ export function StudentSchedulePanel({
   const morningItems = currentDayItems.filter((i) => i.period <= 4);
   const afternoonItems = currentDayItems.filter((i) => i.period >= 5);
 
+  const DEFAULT_PERIOD_TIMES: Record<number, { start: string; end: string }> = {
+    1: { start: "08:30", end: "09:20" },
+    2: { start: "09:20", end: "10:10" },
+    3: { start: "10:20", end: "11:10" },
+    4: { start: "11:10", end: "12:00" },
+    5: { start: "13:00", end: "13:50" },
+    6: { start: "13:50", end: "14:40" },
+    7: { start: "14:40", end: "15:30" },
+    8: { start: "15:30", end: "16:20" },
+  };
+
   async function handleSaveItem(e: React.FormEvent) {
     e.preventDefault();
     if (!editingItem) return;
 
     setSaving(true);
     try {
-      let updated: ScheduleItem[];
-      if (isAddingNew) {
-        updated = [...scheduleItems, { ...editingItem, id: `${editingItem.day}_p${editingItem.period}_${Date.now()}` }];
-      } else {
-        updated = scheduleItems.map((it) => (it.id === editingItem.id ? editingItem : it));
-      }
+      const savedItem: ScheduleItem = {
+        ...editingItem,
+        id:
+          !isAddingNew && (editingItem.id.startsWith("custom_") || /_\d{10,}$/.test(editingItem.id))
+            ? editingItem.id
+            : `custom_${editingItem.day}_p${editingItem.period}_${Date.now()}`,
+      };
+
+      // Remove previous item on edit AND prevent duplicate collision on same (day, period)
+      const withoutTargetOrCollision = scheduleItems.filter((it) => {
+        if (!isAddingNew && it.id === editingItem.id) return false;
+        if (it.day === savedItem.day && it.period === savedItem.period) return false;
+        return true;
+      });
+      const updated = [...withoutTargetOrCollision, savedItem];
 
       if (isTeacherTeachingSchedule && teacherId) {
-        await saveTeacherSchedule(teacherId, updated, resolvedTeacherName);
+        await saveTeacherSchedule(teacherId, updated, resolvedTeacherName, resolvedSchoolId);
       } else {
-        await saveClassSchedule(resolvedGrade, updated);
+        await saveClassSchedule(resolvedGrade, updated, resolvedSchoolId);
       }
       setScheduleItems(updated);
       toast({ title: isTeacherTeachingSchedule ? "บันทึกตารางสอนสำเร็จ" : "บันทึกตารางเรียนสำเร็จ" });
@@ -161,11 +192,12 @@ export function StudentSchedulePanel({
     try {
       const updated = scheduleItems.filter((it) => it.id !== itemId);
       if (isTeacherTeachingSchedule && teacherId) {
-        await saveTeacherSchedule(teacherId, updated, resolvedTeacherName);
+        await saveTeacherSchedule(teacherId, updated, resolvedTeacherName, resolvedSchoolId);
       } else {
-        await saveClassSchedule(resolvedGrade, updated);
+        await saveClassSchedule(resolvedGrade, updated, resolvedSchoolId);
       }
       setScheduleItems(updated);
+      setEditingItem(null);
       toast({ title: "ลบคาบสำเร็จ" });
     } catch (err) {
       toast({
@@ -175,27 +207,25 @@ export function StudentSchedulePanel({
     }
   }
 
-  async function handleResetDefault() {
+  async function handleClearSchedule() {
+    if (scheduleItems.length === 0) return;
     const confirmMsg = isTeacherTeachingSchedule
-      ? "ต้องการรีเซ็ตตารางสอนกลับเป็นค่ามาตรฐานของคุณครูท่านนี้หรือไม่?"
-      : "ต้องการรีเซ็ตตารางเรียนกลับเป็นตารางมาตรฐานของระดับชั้นนี้หรือไม่?";
+      ? "ต้องการล้างข้อมูลคาบสอนทั้งหมดในตารางสอนของคุณครูใช่หรือไม่?"
+      : `ต้องการล้างข้อมูลคาบเรียนทั้งหมดของห้อง ${resolvedGrade} ใช่หรือไม่?`;
     if (!confirm(confirmMsg)) return;
 
     try {
-      let defaults: ScheduleItem[];
       if (isTeacherTeachingSchedule && teacherId) {
-        defaults = generateDefaultTeacherSchedule({ displayName: resolvedTeacherName, advisorRoom: resolvedGrade }, studentClasses);
-        await saveTeacherSchedule(teacherId, defaults, resolvedTeacherName);
+        await saveTeacherSchedule(teacherId, [], resolvedTeacherName, resolvedSchoolId);
       } else {
-        defaults = generateDefaultSchedule(resolvedGrade, studentClasses);
-        await saveClassSchedule(resolvedGrade, defaults);
+        await saveClassSchedule(resolvedGrade, [], resolvedSchoolId);
       }
-      setScheduleItems(defaults);
-      toast({ title: "รีเซ็ตตารางสำเร็จ" });
+      setScheduleItems([]);
+      toast({ title: "ล้างตารางเรียบร้อยแล้ว" });
     } catch (err) {
       toast({
         variant: "destructive",
-        title: "รีเซ็ตไม่สำเร็จ",
+        title: "ล้างตารางไม่สำเร็จ",
       });
     }
   }
@@ -264,18 +294,25 @@ export function StudentSchedulePanel({
           {!readOnly && (
             <>
               <button
+                type="button"
                 onClick={() => {
+                  const usedPeriods = new Set(currentDayItems.map((i) => i.period));
+                  let nextPeriod = 1;
+                  while (usedPeriods.has(nextPeriod) && nextPeriod < 8) {
+                    nextPeriod += 1;
+                  }
+                  const pt = DEFAULT_PERIOD_TIMES[nextPeriod] || { start: "08:30", end: "09:20" };
                   setIsAddingNew(true);
                   setEditingItem({
-                    id: `new_${Date.now()}`,
+                    id: `custom_${selectedDay}_p${nextPeriod}_${Date.now()}`,
                     day: selectedDay,
-                    period: currentDayItems.length + 1,
-                    startTime: "08:30",
-                    endTime: "09:20",
+                    period: nextPeriod,
+                    startTime: pt.start,
+                    endTime: pt.end,
                     subjectName: "",
                     subjectCode: "",
-                    teacherName: "",
-                    room: `ห้อง ${resolvedGrade}`,
+                    teacherName: isTeacherTeachingSchedule ? resolvedTeacherName : "",
+                    room: isTeacherTeachingSchedule ? "" : `ห้อง ${resolvedGrade}`,
                     color: "emerald",
                   });
                 }}
@@ -283,16 +320,19 @@ export function StudentSchedulePanel({
                 title="เพิ่มคาบเรียนใหม่"
               >
                 <i className="fa-solid fa-plus" />
-                <span>เพิ่มวิชา</span>
+                <span>{isTeacherTeachingSchedule ? "เพิ่มคาบสอนจริง" : "เพิ่มวิชา"}</span>
               </button>
 
-              <button
-                onClick={handleResetDefault}
-                className="px-2.5 py-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/60 text-xs font-medium transition flex items-center gap-1 cursor-pointer"
-                title="รีเซ็ตกลับเป็นตารางมาตรฐาน"
-              >
-                <i className="fa-solid fa-arrow-rotate-left text-xs" />
-              </button>
+              {scheduleItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearSchedule}
+                  className="px-2.5 py-2 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 text-xs font-medium transition flex items-center gap-1 cursor-pointer"
+                  title="ล้างตารางทั้งหมด"
+                >
+                  <i className="fa-solid fa-trash-can text-xs" />
+                </button>
+              )}
             </>
           )}
         </div>
@@ -336,17 +376,39 @@ export function StudentSchedulePanel({
               กำลังโหลดตารางเรียน...
             </div>
           ) : currentDayItems.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground">
-              <i className="fa-solid fa-calendar-xmark text-3xl mb-2 text-muted-foreground/40 block" />
-              ยังไม่มีตารางเรียนสำหรับ{DAY_LABELS[selectedDay].thai}
-              <div className="mt-3">
-                <button
-                  onClick={handleResetDefault}
-                  className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold"
-                >
-                  โหลดตารางมาตรฐาน
-                </button>
-              </div>
+            <div className="py-12 text-center text-muted-foreground space-y-2">
+              <i className="fa-solid fa-calendar-xmark text-3xl text-muted-foreground/40 block" />
+              <p className="text-sm font-semibold text-foreground">
+                {isTeacherTeachingSchedule
+                  ? `ยังไม่มีคาบสอนสำหรับ${DAY_LABELS[selectedDay].thai}`
+                  : `ยังไม่มีตารางเรียนสำหรับ${DAY_LABELS[selectedDay].thai}`}
+              </p>
+              {!readOnly && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAddingNew(true);
+                      setEditingItem({
+                        id: `custom_${selectedDay}_p1_${Date.now()}`,
+                        day: selectedDay,
+                        period: 1,
+                        startTime: "08:30",
+                        endTime: "09:20",
+                        subjectName: "",
+                        subjectCode: "",
+                        teacherName: isTeacherTeachingSchedule ? resolvedTeacherName : "",
+                        room: isTeacherTeachingSchedule ? "" : `ห้อง ${resolvedGrade}`,
+                        color: "emerald",
+                      });
+                    }}
+                    className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-plus" />
+                    <span>{isTeacherTeachingSchedule ? "เพิ่มคาบสอนจริง" : "เพิ่มวิชาในวันนี้"}</span>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-4">
@@ -556,17 +618,11 @@ export function StudentSchedulePanel({
             <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
               <tr>
                 <th className="py-3 px-3 w-28">วัน</th>
-                {[1, 2, 3, 4, 5, 6, 7].map((p) => (
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => (
                   <th key={p} className="py-3 px-2 text-center">
                     คาบ {p}
                     <div className="text-[10px] font-normal text-muted-foreground font-mono">
-                      {p === 1 && "08:30"}
-                      {p === 2 && "09:20"}
-                      {p === 3 && "10:20"}
-                      {p === 4 && "11:10"}
-                      {p === 5 && "13:00"}
-                      {p === 6 && "13:50"}
-                      {p === 7 && "14:40"}
+                      {DEFAULT_PERIOD_TIMES[p]?.start}
                     </div>
                   </th>
                 ))}
@@ -586,7 +642,7 @@ export function StudentSchedulePanel({
                         <span>{dayMeta.thai}</span>
                       </div>
                     </td>
-                    {[1, 2, 3, 4, 5, 6, 7].map((p) => {
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => {
                       const item = dayItems.find((it) => it.period === p);
                       if (!item) {
                         return (
@@ -662,17 +718,53 @@ export function StudentSchedulePanel({
                   <label className="block font-semibold mb-1">คาบที่</label>
                   <select
                     value={editingItem.period}
-                    onChange={(e) => setEditingItem({ ...editingItem, period: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const nextP = Number(e.target.value);
+                      const pt = DEFAULT_PERIOD_TIMES[nextP];
+                      setEditingItem({
+                        ...editingItem,
+                        period: nextP,
+                        startTime: pt ? pt.start : editingItem.startTime,
+                        endTime: pt ? pt.end : editingItem.endTime,
+                      });
+                    }}
                     className="w-full px-3 py-2 rounded-xl bg-background border border-border text-foreground"
                   >
-                    {[1, 2, 3, 4, 5, 6, 7].map((p) => (
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => (
                       <option key={p} value={p}>
-                        คาบ {p}
+                        คาบ {p} ({DEFAULT_PERIOD_TIMES[p]?.start}–{DEFAULT_PERIOD_TIMES[p]?.end})
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
+
+              {isTeacherTeachingSchedule && studentClasses.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-semibold text-muted-foreground">
+                    เลือกจากห้องเรียนที่คุณครูสร้างไว้ (เติมชื่อวิชาและห้องอัตโนมัติ)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                    {studentClasses.map((cls) => (
+                      <button
+                        key={cls.id}
+                        type="button"
+                        onClick={() =>
+                          setEditingItem({
+                            ...editingItem,
+                            subjectName: cls.name,
+                            room: cls.gradeLevel ? `ห้อง ${cls.gradeLevel}` : editingItem.room,
+                            teacherName: resolvedTeacherName,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg border border-border bg-muted/60 hover:bg-primary/10 hover:border-primary/40 text-foreground text-[11px] font-medium transition cursor-pointer"
+                      >
+                        {cls.name} {cls.gradeLevel ? `(${cls.gradeLevel})` : ""}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

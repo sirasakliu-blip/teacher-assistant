@@ -90,13 +90,9 @@ export default function ParentView() {
   const { student, classes, leaveRequests, stats } = data;
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden flex flex-col font-sans pb-16">
-      {/* Background decorations */}
-      <div className="absolute top-[-10%] right-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] left-[-10%] w-[50%] h-[50%] bg-emerald-500/5 rounded-full blur-[120px] pointer-events-none" />
-
+    <div className="min-h-[100dvh] w-full bg-background overflow-x-clip flex flex-col font-sans pb-16">
       {/* Header */}
-      <header className="w-full px-6 py-4 glass-panel border-x-0 border-t-0 rounded-none flex items-center justify-between sticky top-0 z-20 backdrop-blur-md">
+      <header className="w-full px-4 sm:px-6 h-16 nav-frosted flex items-center justify-between sticky top-0 z-20">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-primary-foreground text-sm font-bold shadow-md shadow-primary/20">
             <i className="fa-solid fa-graduation-cap" />

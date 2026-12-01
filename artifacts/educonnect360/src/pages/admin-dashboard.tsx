@@ -30,10 +30,13 @@ import { CreateStudentDialog } from "@/components/create-student-dialog";
 import { TeacherProfileModal } from "@/components/teacher-profile-modal";
 import { AdminScheduleManager } from "@/components/admin-schedule-manager";
 import { CreateClassModal } from "@/components/create-class-modal";
+import { SchoolAiAgentsManager } from "@/components/school-ai-agents-manager";
+import { useThemeToggle } from "@/components/teacher-nav";
 
 export default function AdminDashboard() {
-  const { profile, firebaseUser } = useAuth();
+  const { profile, firebaseUser, logout } = useAuth();
   const { toast } = useToast();
+  const { isDark, toggleTheme } = useThemeToggle();
 
   const [activeTab, setActiveTab] = useState<
     "invites" | "whitelist" | "users" | "schedules" | "import-students" | "classes" | "langmind"
@@ -108,7 +111,7 @@ export default function AdminDashboard() {
   async function loadSchoolClasses() {
     setLoadingSchoolClasses(true);
     try {
-      const list = await getAllSchoolClasses();
+      const list = await getAllSchoolClasses(profile?.schoolId);
       setSchoolClasses(list.sort((a, b) => (a.gradeLevel || "").localeCompare(b.gradeLevel || "")));
     } catch (err) {
       toast({
@@ -124,7 +127,7 @@ export default function AdminDashboard() {
   async function handleDeduplicateClasses() {
     setDeduplicating(true);
     try {
-      const res = await deduplicateClasses();
+      const res = await deduplicateClasses(profile?.schoolId);
       toast({
         title: "ล้างและรวมห้องเรียนซ้ำสำเร็จ",
         description: `ตรวจสอบ ${res.scanned} ห้อง, รวมห้องซ้ำ ${res.merged} รายการ, ลบห้องว่าง ${res.removed} รายการ`,
@@ -190,14 +193,14 @@ export default function AdminDashboard() {
     }
   }
 
-  // Subscribe to Teacher Invites
+  // Subscribe to Teacher Invites (scoped to current admin's school)
   useEffect(() => {
     const unsubscribe = subscribeTeacherInvites((list) => {
       setInvites(list);
       setLoadingInvites(false);
-    });
+    }, profile?.schoolId);
     return () => unsubscribe();
-  }, []);
+  }, [profile?.schoolId]);
 
   // Fetch Whitelist, Users, and Classes when switching tabs
   useEffect(() => {
@@ -216,7 +219,7 @@ export default function AdminDashboard() {
   async function loadLangMind() {
     setLoadingLangmind(true);
     try {
-      const cfg = await getLangMindConfig();
+      const cfg = await getLangMindConfig(profile?.schoolId);
       setLangmindUrl(cfg.webhookUrl || "");
       setLangmindEnabled(cfg.enabled !== false);
     } catch (err) {
@@ -230,10 +233,13 @@ export default function AdminDashboard() {
     e.preventDefault();
     setSavingLangmind(true);
     try {
-      await saveLangMindConfig({
-        webhookUrl: langmindUrl.trim(),
-        enabled: langmindEnabled,
-      });
+      await saveLangMindConfig(
+        {
+          webhookUrl: langmindUrl.trim(),
+          enabled: langmindEnabled,
+        },
+        profile?.schoolId,
+      );
       toast({
         title: "บันทึกการตั้งค่า AI LangMind สำเร็จ",
         description: "บอท LINE OA จะส่งต่อคำถามในกลุ่มและแชทไปยัง AI LangMind โดยอัตโนมัติแล้วครับ",
@@ -252,7 +258,7 @@ export default function AdminDashboard() {
   async function loadWhitelist() {
     setLoadingWhitelist(true);
     try {
-      const list = await getAllAdminWhitelist();
+      const list = await getAllAdminWhitelist(profile?.schoolId);
       setWhitelist(list);
     } catch (err) {
       toast({
@@ -269,8 +275,8 @@ export default function AdminDashboard() {
     setLoadingUsers(true);
     try {
       const [userList, tokenList] = await Promise.all([
-        getAllUsers(),
-        getAllParentViewTokens(),
+        getAllUsers(profile?.schoolId),
+        getAllParentViewTokens(profile?.schoolId),
       ]);
       setUsers(userList);
       setParentTokens(tokenList);
@@ -285,6 +291,19 @@ export default function AdminDashboard() {
     }
   }
 
+  const adminSchoolInfo = profile?.schoolId || profile?.schoolName
+    ? {
+        schoolId: profile.schoolId,
+        schoolName: profile.schoolName,
+        affiliation: profile.affiliation,
+        secArea: profile.secArea,
+        province: profile.province,
+        district: profile.district,
+        subDistrict: profile.subDistrict,
+        postalCode: profile.postalCode,
+      }
+    : undefined;
+
   /* ---------------- Tab 1: Teacher Invites Handlers ---------------- */
   async function handleCreateInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -295,6 +314,7 @@ export default function AdminDashboard() {
           prefixNote: note.trim() || undefined,
           createdByUid: profile?.uid,
           createdByName: profile?.displayName || profile?.fullName,
+          schoolInfo: adminSchoolInfo,
         });
         setLatestCode(batch[batch.length - 1]?.code || null);
         setNote("");
@@ -308,6 +328,7 @@ export default function AdminDashboard() {
           note: note.trim() || undefined,
           createdByUid: profile?.uid,
           createdByName: profile?.displayName || profile?.fullName,
+          schoolInfo: adminSchoolInfo,
         });
         setLatestCode(newInvite.code);
         setNote("");
@@ -409,6 +430,7 @@ export default function AdminDashboard() {
           note: noteStr,
           createdByUid: profile?.uid,
           createdByName: profile?.displayName || profile?.fullName,
+          schoolInfo: adminSchoolInfo,
         });
 
         updatedRows.push({
@@ -476,6 +498,7 @@ export default function AdminDashboard() {
         prefixNote: "ครูท่านที่",
         createdByUid: profile?.uid,
         createdByName: profile?.displayName || profile?.fullName,
+        schoolInfo: adminSchoolInfo,
       });
 
       const rows = newInvites.map((inv, idx) => ({
@@ -568,6 +591,7 @@ export default function AdminDashboard() {
             percent: Math.min(100, Math.round((current / total) * 100)),
           });
         },
+        adminSchoolInfo,
       );
       setStudentImportResult(result);
       toast({
@@ -628,10 +652,15 @@ export default function AdminDashboard() {
 
     setAddingAdmin(true);
     try {
-      await addAdminToWhitelist(cleanEmail, newAdminNote, {
-        uid: profile?.uid || "",
-        name: profile?.displayName || profile?.fullName || "Admin",
-      });
+      await addAdminToWhitelist(
+        cleanEmail,
+        newAdminNote,
+        {
+          uid: profile?.uid || "",
+          name: profile?.displayName || profile?.fullName || "Admin",
+        },
+        adminSchoolInfo,
+      );
       setNewAdminEmail("");
       setNewAdminNote("");
       toast({
@@ -796,197 +825,262 @@ export default function AdminDashboard() {
   const usedCount = invites.filter((i) => i.isUsed).length;
 
   return (
-    <div className="min-h-screen bg-slate-50/60 text-slate-800 pb-16">
+    <div className="min-h-[100dvh] bg-background text-foreground pb-16 admin-surface font-sans overflow-x-clip">
       {/* Top Navigation */}
-      <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-sm shadow-emerald-500/20">
-              <i className="fa-solid fa-shield-halved text-lg" />
+      <header className="sticky top-0 z-30 nav-frosted">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground shadow-xs shrink-0">
+              <i className="fa-solid fa-shield-halved text-base" />
             </div>
-            <div>
-              <h1 className="font-semibold text-slate-900 leading-tight">Admin Console</h1>
-              <p className="text-xs text-slate-500">ระบบจัดการผู้ดูแลระบบและสิทธิ์การเข้าใช้งาน</p>
+            <div className="min-w-0">
+              <h1 className="font-bold text-foreground leading-tight text-sm sm:text-base truncate">
+                แผงควบคุมผู้ดูแลระบบสถานศึกษา
+              </h1>
+              <p className="text-xs text-muted-foreground hidden sm:block truncate">
+                จัดการบุคลากร ตารางเรียน นักเรียน และฝ่าย AI ประจำโรงเรียน
+              </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="hidden sm:inline-block px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <i className="fa-solid fa-user-shield mr-1" />
-              {profile?.email || firebaseUser?.email || "Admin"}
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-muted text-muted-foreground border border-border">
+              <i className="fa-solid fa-user-shield text-primary text-[11px]" />
+              <span className="max-w-[180px] truncate">{profile?.email || firebaseUser?.email || "Admin"}</span>
             </span>
+
             <button
-              onClick={() => setShowContactModal(true)}
-              className="px-3.5 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-              title="แก้ไขข้อมูลติดต่อคุณครู (เบอร์โทรศัพท์ / LINE ID สำหรับผู้ปกครอง)"
+              type="button"
+              onClick={toggleTheme}
+              className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-colors duration-150 inline-flex items-center justify-center cursor-pointer"
+              title={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
+              aria-label={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
             >
-              <i className="fa-solid fa-address-card text-emerald-600" />
-              <span>ข้อมูลติดต่อครู</span>
+              <i className={`fa-solid ${isDark ? "fa-sun" : "fa-moon"} text-xs`} />
             </button>
+
+            <button
+              type="button"
+              onClick={() => setShowContactModal(true)}
+              className="h-9 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+              title="แก้ไขข้อมูลติดต่อคุณครู"
+            >
+              <i className="fa-solid fa-address-card text-primary" />
+              <span className="hidden md:inline">ข้อมูลติดต่อครู</span>
+            </button>
+
             <Link
               href="/teacher"
-              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 transition"
-              title="เข้าสู่ระบบการเรียนการสอน (จัดการห้องเรียน, เช็คชื่อ, การบ้าน, ใบลา)"
+              className="h-9 px-3.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold shadow-2xs inline-flex items-center gap-1.5 transition-colors duration-150"
+              title="เข้าสู่ระบบการเรียนการสอน"
             >
-              <i className="fa-solid fa-chalkboard-user mr-1" />
-              <span>โหมดจัดการเรียนการสอน (ครู)</span>
+              <i className="fa-solid fa-chalkboard-user" />
+              <span className="hidden sm:inline">โหมดการสอน</span>
             </Link>
+
+            <button
+              type="button"
+              onClick={logout}
+              className="h-9 w-9 sm:w-auto sm:px-3 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+              title="ออกจากระบบ"
+            >
+              <i className="fa-solid fa-right-from-bracket" />
+              <span className="hidden xl:inline">ออก</span>
+            </button>
           </div>
         </div>
       </header>
 
       {/* Main Container */}
-      <main className="max-w-6xl mx-auto px-4 pt-6 space-y-6">
-        {/* Quick Teacher Portal Banner */}
-        <div className="bg-gradient-to-r from-emerald-500/10 via-teal-500/5 to-transparent border border-emerald-500/20 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xs">
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-600/20">
-              <i className="fa-solid fa-graduation-cap text-xl" />
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+        {/* School Context & Teaching Shortcuts Bar */}
+        <section
+          aria-label="ข้อมูลสถานศึกษาและทางลัดระบบการเรียนการสอน"
+          className="bg-card border border-border rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-2xs"
+        >
+          <div className="flex items-start sm:items-center gap-3.5">
+            <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <i className="fa-solid fa-school text-lg" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-bold text-slate-800 text-sm">ระบบการเรียนการสอน (สำหรับครูและบุคลากร)</h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">ใช้งานได้ทันที</span>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-bold text-foreground text-sm sm:text-base">
+                  {profile?.schoolName || "ระบบบริหารจัดการสถานศึกษา"}
+                </h2>
+                {(profile?.subDistrict || profile?.district || profile?.province) && (
+                  <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-secondary text-secondary-foreground border border-border">
+                    {[
+                      profile.subDistrict ? `ต.${profile.subDistrict}` : "",
+                      profile.district ? `อ.${profile.district}` : "",
+                      profile.province ? `จ.${profile.province}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                สามารถสร้างห้องเรียน เช็คชื่อนักเรียน มอบหมายงาน และอนุมัติใบลาเรียนได้ครบวงจร
+              <p className="text-xs text-muted-foreground">
+                ทางลัดเข้าใช้งานห้องเรียน เช็คชื่อ มอบหมายงาน อนุมัติใบลา และผู้ช่วย AI ประจำฝ่ายบริหาร
               </p>
             </div>
           </div>
+
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/teacher"
-              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-emerald-500 hover:text-emerald-700 text-slate-700 text-xs font-semibold transition shadow-xs flex items-center gap-1.5"
+              className="h-9 px-3 rounded-lg bg-background border border-border hover:bg-muted text-foreground text-xs font-semibold transition-colors duration-150 inline-flex items-center gap-1.5"
             >
-              <i className="fa-solid fa-chalkboard text-emerald-600" /> ห้องเรียนทั้งหมด
+              <i className="fa-solid fa-chalkboard text-primary" /> ห้องเรียนทั้งหมด
             </Link>
             <Link
               href="/teacher/leave-requests"
-              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-emerald-500 hover:text-emerald-700 text-slate-700 text-xs font-semibold transition shadow-xs flex items-center gap-1.5"
+              className="h-9 px-3 rounded-lg bg-background border border-border hover:bg-muted text-foreground text-xs font-semibold transition-colors duration-150 inline-flex items-center gap-1.5"
             >
-              <i className="fa-solid fa-file-signature text-emerald-600" /> ตรวจสอบใบลา
+              <i className="fa-solid fa-file-signature text-primary" /> ตรวจสอบใบลา
             </Link>
             <Link
               href="/teacher/ai-assistant"
-              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-emerald-500 hover:text-emerald-700 text-slate-700 text-xs font-semibold transition shadow-xs flex items-center gap-1.5"
+              className="h-9 px-3 rounded-lg bg-background border border-border hover:bg-muted text-foreground text-xs font-semibold transition-colors duration-150 inline-flex items-center gap-1.5"
             >
-              <i className="fa-solid fa-wand-magic-sparkles text-emerald-600" /> ผู้ช่วยสอน AI
+              <i className="fa-solid fa-layer-group text-primary" /> ผู้ช่วย AI 4 ฝ่าย
             </Link>
             <button
+              type="button"
               onClick={() => setShowCreateClassModal(true)}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-3.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <i className="fa-solid fa-plus" /> สร้างห้องเรียนใหม่
             </button>
-            <button
-              onClick={() => setShowContactModal(true)}
-              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-emerald-500 hover:text-emerald-700 text-slate-700 text-xs font-semibold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <i className="fa-solid fa-address-card text-emerald-600" /> ข้อมูลติดต่อครู
-            </button>
           </div>
-        </div>
-        {/* Navigation Tabs */}
-        <div className="flex border-b border-slate-200 bg-white rounded-t-xl px-2 pt-2">
+        </section>
+
+        {/* Responsive Scrollable Navigation Tabs */}
+        <div
+          role="tablist"
+          aria-label="หมวดหมู่การตั้งค่าระบบโรงเรียน"
+          className="flex items-center border-b border-border bg-card rounded-t-xl px-2 pt-1.5 overflow-x-auto whitespace-nowrap"
+        >
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "invites"}
             onClick={() => setActiveTab("invites")}
-            className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition ${
+            className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
               activeTab === "invites"
-                ? "border-emerald-600 text-emerald-700 font-semibold"
-                : "border-transparent text-slate-500 hover:text-slate-700"
+                ? "border-primary text-primary font-semibold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             <i className="fa-solid fa-ticket" />
             <span>รหัสลงทะเบียนครู</span>
-            <span className="ml-1 px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-600">
+            <span className="px-1.5 py-0.5 text-xs rounded-md bg-muted text-muted-foreground font-semibold">
               {invites.length}
             </span>
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "whitelist"}
             onClick={() => setActiveTab("whitelist")}
-            className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition ${
+            className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
               activeTab === "whitelist"
-                ? "border-emerald-600 text-emerald-700 font-semibold"
-                : "border-transparent text-slate-500 hover:text-slate-700"
+                ? "border-primary text-primary font-semibold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             <i className="fa-solid fa-user-shield" />
-            <span>จัดการสิทธิ์แอดมิน (Whitelist)</span>
+            <span>สิทธิ์แอดมิน</span>
             {whitelist.length > 0 && (
-              <span className="ml-1 px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-600">
+              <span className="px-1.5 py-0.5 text-xs rounded-md bg-muted text-muted-foreground font-semibold">
                 {whitelist.length}
               </span>
             )}
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "users"}
             onClick={() => setActiveTab("users")}
-            className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition ${
+            className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
               activeTab === "users"
-                ? "border-emerald-600 text-emerald-700 font-semibold"
-                : "border-transparent text-slate-500 hover:text-slate-700"
+                ? "border-primary text-primary font-semibold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             <i className="fa-solid fa-users" />
-            <span>จัดการผู้ใช้งานและโทเค็น</span>
+            <span>ผู้ใช้งานและโทเค็น</span>
             {users.length > 0 && (
-              <span className="ml-1 px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-600">
+              <span className="px-1.5 py-0.5 text-xs rounded-md bg-muted text-muted-foreground font-semibold">
                 {users.length}
               </span>
             )}
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "schedules"}
             onClick={() => setActiveTab("schedules")}
-            className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
               activeTab === "schedules"
-                ? "border-emerald-600 text-emerald-700 font-semibold"
-                : "border-transparent text-slate-500 hover:text-slate-700"
+                ? "border-primary text-primary font-semibold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             <i className="fa-solid fa-calendar-days" />
-            <span>จัดการตารางเรียน (ม.1 - ม.6)</span>
+            <span>ตารางเรียน (ม.1–ม.6)</span>
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "classes"}
             onClick={() => setActiveTab("classes")}
-            className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
               activeTab === "classes"
-                ? "border-emerald-600 text-emerald-700 font-semibold"
-                : "border-transparent text-slate-500 hover:text-slate-700"
+                ? "border-primary text-primary font-semibold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             <i className="fa-solid fa-chalkboard-user" />
-            <span>จัดการห้องเรียน &amp; ครูที่ปรึกษา</span>
+            <span>ห้องเรียน &amp; ครูที่ปรึกษา</span>
             {schoolClasses.length > 0 && (
-              <span className="ml-1 px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-600">
+              <span className="px-1.5 py-0.5 text-xs rounded-md bg-muted text-muted-foreground font-semibold">
                 {schoolClasses.length}
               </span>
             )}
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "import-students"}
             onClick={() => setActiveTab("import-students")}
-            className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition ${
+            className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
               activeTab === "import-students"
-                ? "border-emerald-600 text-emerald-700 font-semibold"
-                : "border-transparent text-slate-500 hover:text-slate-700"
+                ? "border-primary text-primary font-semibold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             <i className="fa-solid fa-file-excel" />
-            <span>นำเข้ารายชื่อนักเรียน &amp; จัดห้องเรียน (Excel)</span>
+            <span>นำเข้ารายชื่อนักเรียน (Excel)</span>
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "langmind"}
             onClick={() => setActiveTab("langmind")}
-            className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
               activeTab === "langmind"
-                ? "border-purple-600 text-purple-700 font-semibold"
-                : "border-transparent text-slate-500 hover:text-slate-700"
+                ? "border-primary text-primary font-semibold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            <i className="fa-solid fa-brain text-purple-600" />
-            <span>AI LangMind &amp; LINE กลุ่ม</span>
+            <i className="fa-solid fa-layer-group" />
+            <span>ตั้งค่าฝ่าย AI &amp; LINE</span>
           </button>
         </div>
 
@@ -2088,9 +2182,12 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* TAB 7: LANGMIND AI & LINE GROUP INTEGRATION */}
+        {/* TAB 7: SCHOOL AI DIVISIONS & LANGMIND LINE INTEGRATION */}
         {activeTab === "langmind" && (
           <div className="space-y-6 animate-fade-in">
+            {/* School AI Divisions Self-Service Manager (4 ฝ่ายมาตรฐาน + เพิ่ม/แก้ไขได้เอง) */}
+            <SchoolAiAgentsManager />
+
             {/* Header & Status Card */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">

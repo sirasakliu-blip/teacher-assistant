@@ -2,9 +2,10 @@ import { useState, useEffect, type FormEvent } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
+import { findStudentAccountsByStudentId } from "@/lib/firestore";
 
 export default function Login() {
-  const { login, loginWithGoogle, firebaseUser, profile, loading } = useAuth();
+  const { login, provisionPreImportedStudentAuth, loginWithGoogle, firebaseUser, profile, loading } = useAuth();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [loginRole, setLoginRole] = useState<"student" | "teacher">(() => {
@@ -16,19 +17,20 @@ export default function Login() {
     return "student";
   });
   const [studentId, setStudentId] = useState("");
+  const [selectedSchoolDocId, setSelectedSchoolDocId] = useState("");
+  const [matchedAccounts, setMatchedAccounts] = useState<
+    Awaited<ReturnType<typeof findStudentAccountsByStudentId>>
+  >([]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
-  // Auto-detect when popup is closed/cancelled by monitoring window focus
   useEffect(() => {
     if (!googleLoading) return;
     let timer: ReturnType<typeof setTimeout>;
 
     const handleFocus = () => {
-      // User returned focus to main window.
-      // Give Firebase 1 second to dispatch auth state if successful; otherwise auto-cancel loading.
       timer = setTimeout(() => {
         setGoogleLoading(false);
       }, 1000);
@@ -50,7 +52,6 @@ export default function Login() {
         description: "ยินดีต้อนรับเข้าสู่ระบบ",
       });
     } catch (err: any) {
-      // If user closed or cancelled popup, immediately stop loading without showing a disruptive error
       if (
         err?.code === "auth/popup-closed-by-user" ||
         err?.code === "auth/cancelled-popup-request"
@@ -108,7 +109,28 @@ export default function Login() {
         if (!cleanPwd) {
           throw new Error("กรุณากรอกรหัสผ่าน");
         }
-        const syntheticEmail = `${cleanId}@student.school.local`;
+
+        const accounts = await findStudentAccountsByStudentId(cleanId);
+        if (accounts.length > 1 && !selectedSchoolDocId) {
+          setMatchedAccounts(accounts);
+          setSelectedSchoolDocId(accounts[0].id);
+          throw new Error("พบรหัสนักเรียนนี้ในหลายโรงเรียน กรุณาเลือกโรงเรียนของคุณด้านล่างแล้วกดเข้าสู่ระบบอีกครั้ง");
+        }
+
+        const targetAcc =
+          accounts.length > 1
+            ? accounts.find((a) => a.id === selectedSchoolDocId) || accounts[0]
+            : accounts[0];
+
+        const candidateEmails = Array.from(
+          new Set(
+            [
+              targetAcc?.email,
+              targetAcc?.schoolId ? `${cleanId}.${targetAcc.schoolId}@student.school.local` : "",
+              `${cleanId}@student.school.local`,
+            ].filter(Boolean),
+          ),
+        );
 
         const candidatePasswords: string[] = [
           cleanPwd,
@@ -122,15 +144,30 @@ export default function Login() {
         ];
 
         let loggedIn = false;
-        for (const cand of candidatePasswords) {
-          if (!cand || cand.length < 6) continue;
-          try {
-            await login(syntheticEmail, cand);
-            loggedIn = true;
-            break;
-          } catch (err: any) {
-            if (err?.message?.includes("ยังไม่พบบัญชีผู้ใช้งานในระบบ")) {
-              throw err;
+        for (const targetEmail of candidateEmails) {
+          if (loggedIn) break;
+          for (const cand of candidatePasswords) {
+            if (!cand || cand.length < 6) continue;
+            try {
+              await login(targetEmail, cand);
+              loggedIn = true;
+              break;
+            } catch (err: any) {
+              if (err?.message?.includes("ยังไม่พบบัญชีผู้ใช้งานในระบบ")) {
+                throw err;
+              }
+            }
+          }
+        }
+
+        if (!loggedIn && targetAcc?.email) {
+          const expectedPwd = targetAcc.rawPassword || cleanId;
+          if (cleanPwd === expectedPwd) {
+            try {
+              await provisionPreImportedStudentAuth(targetAcc.email, cleanPwd, targetAcc.displayName);
+              loggedIn = true;
+            } catch {
+              // ignore if email-already-in-use
             }
           }
         }
@@ -154,182 +191,207 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden flex items-center justify-center p-6 font-sans">
-      <div className="absolute top-[-15%] left-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[55%] h-[55%] bg-emerald-500/5 rounded-full blur-[120px] pointer-events-none" />
-
-      <div className="w-full max-w-md relative z-10 animate-fade-in-up">
+    <div className="min-h-[100dvh] w-full bg-background flex items-center justify-center p-4 sm:p-6 font-sans">
+      <div className="w-full max-w-md">
         <Link
           href="/"
-          className="flex items-center gap-3 justify-center mb-8 group w-fit mx-auto"
+          className="flex items-center gap-2.5 justify-center mb-6 w-fit mx-auto rounded-lg py-1"
         >
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20 group-hover:scale-105 transition-transform">
-            <i className="fa-solid fa-graduation-cap text-lg" />
+          <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground">
+            <i className="fa-solid fa-graduation-cap text-sm" />
           </div>
-          <span className="text-xl font-bold tracking-tight text-foreground">
-            EduConnect<span className="text-primary font-extrabold">360</span>
+          <span className="text-lg font-bold tracking-tight text-foreground">
+            EduConnect<span className="text-primary">360</span>
           </span>
         </Link>
 
-        <div className="glass-panel rounded-3xl p-8 md:p-10">
-          <h1 className="text-2xl font-bold text-foreground mb-1">ยินดีต้อนรับกลับ</h1>
-          <p className="text-muted-foreground text-sm mb-6">
-            เข้าสู่ระบบเพื่อจัดการห้องเรียนและการเข้าเรียนของคุณ
-          </p>
+        <div className="bg-card border border-border rounded-xl p-6 sm:p-8 shadow-sm">
+          <div className="mb-6">
+            <h1 className="text-xl sm:text-2xl font-bold text-foreground">เข้าสู่ระบบ</h1>
+            <p className="text-muted-foreground text-sm mt-1">
+              เลือกประเภทบัญชีผู้ใช้งานเพื่อเข้าสู่พื้นที่สถานศึกษาของคุณ
+            </p>
+          </div>
 
-          {/* Role Tab Switcher: นักเรียน vs ครู / บุคลากร */}
-          <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-muted/60 border border-border/80 mb-6">
+          {/* Segmented Role Switcher */}
+          <div
+            role="tablist"
+            aria-label="เลือกบทบาทการเข้าสู่ระบบ"
+            className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-muted border border-border mb-6"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={loginRole === "student"}
               onClick={() => setLoginRole("student")}
-              className={`py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-2 ${
+              className={`min-h-10 px-3 rounded-md text-sm font-semibold transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer ${
                 loginRole === "student"
-                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/20 scale-[1.01]"
+                  ? "bg-card text-foreground shadow-2xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <i className="fa-solid fa-user-graduate" /> นักเรียน
+              <i className="fa-solid fa-user-graduate text-xs" />
+              <span>นักเรียน</span>
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={loginRole === "teacher"}
               onClick={() => setLoginRole("teacher")}
-              className={`py-2.5 px-3 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-2 ${
+              className={`min-h-10 px-3 rounded-md text-sm font-semibold transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer ${
                 loginRole === "teacher"
-                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/20 scale-[1.01]"
+                  ? "bg-card text-foreground shadow-2xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <i className="fa-solid fa-chalkboard-user" /> ครู / บุคลากร
+              <i className="fa-solid fa-chalkboard-user text-xs" />
+              <span>ครู / บุคลากร</span>
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             {loginRole === "student" ? (
-              /* Student Login Form: Student ID & Password */
-              <div className="space-y-4 animate-fade-in-down transition-all duration-200">
+              <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
-                    <i className="fa-solid fa-id-badge text-primary" />
+                  <label htmlFor="login-student-id" className="block text-xs font-semibold text-foreground mb-1.5">
                     รหัสนักเรียน
                   </label>
                   <input
+                    id="login-student-id"
                     type="text"
                     required
                     value={studentId}
-                    onChange={(e) => setStudentId(e.target.value.replace(/\s+/g, ""))}
-                    placeholder="กรอกรหัสนักเรียน เช่น 67105"
-                    className="w-full px-4 py-3 rounded-xl bg-background/60 border border-border focus:outline-none focus:ring-2 focus:ring-primary/80 text-foreground font-mono placeholder:text-muted-foreground/60 text-base"
+                    onChange={(e) => {
+                      setStudentId(e.target.value.replace(/\s+/g, ""));
+                      if (matchedAccounts.length > 0) {
+                        setMatchedAccounts([]);
+                        setSelectedSchoolDocId("");
+                      }
+                    }}
+                    placeholder="เช่น 67105"
+                    className="w-full h-11 px-3.5 rounded-lg bg-background border border-input text-foreground font-mono text-sm placeholder:font-sans placeholder:text-muted-foreground transition-colors duration-150"
                     autoFocus
                   />
                 </div>
+
+                {matchedAccounts.length > 1 && (
+                  <div>
+                    <label htmlFor="login-school-select" className="block text-xs font-semibold text-foreground mb-1.5">
+                      เลือกโรงเรียนของคุณ
+                    </label>
+                    <select
+                      id="login-school-select"
+                      value={selectedSchoolDocId}
+                      onChange={(e) => setSelectedSchoolDocId(e.target.value)}
+                      className="w-full h-11 px-3.5 rounded-lg bg-background border border-primary text-foreground text-sm"
+                    >
+                      {matchedAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.schoolName || "สถานศึกษา"} — {acc.displayName} {acc.gradeLevel ? `(${acc.gradeLevel})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 <div>
-                  <label className="block text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
-                    <i className="fa-solid fa-lock text-primary" />
+                  <label htmlFor="login-student-password" className="block text-xs font-semibold text-foreground mb-1.5">
                     รหัสผ่าน
                   </label>
                   <input
+                    id="login-student-password"
                     type="password"
                     required
-                    minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full px-4 py-3 rounded-xl bg-background/60 border border-border focus:outline-none focus:ring-2 focus:ring-primary/80 text-foreground placeholder:text-muted-foreground/60 text-base"
+                    placeholder="รหัสผ่านที่ได้รับจากครูประจำชั้น"
+                    className="w-full h-11 px-3.5 rounded-lg bg-background border border-input text-foreground text-sm placeholder:text-muted-foreground transition-colors duration-150"
                   />
                 </div>
-                <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1.5">
-                  <i className="fa-solid fa-circle-info text-primary" />
-                  สำหรับนักเรียน: กรุณาใช้รหัสผ่านที่ได้รับจากครูประจำชั้น
-                </p>
               </div>
             ) : (
-              /* Teacher / Personnel Login Form: Google & Email Options */
-              <div className="space-y-4 animate-fade-in-down transition-all duration-200">
-                {/* Google Sign-in Option */}
-                <div className="rounded-2xl p-4 bg-muted/40 border border-border/80 text-center space-y-3">
-                  <p className="text-xs text-muted-foreground font-medium flex items-center justify-center gap-1.5">
-                    <span className="text-primary text-sm">✦</span> ใช้บัญชี Google ขององค์กรเพื่อเข้าใช้งาน
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleGoogleLogin}
-                    disabled={submitting}
-                    className="w-full py-3 px-4 rounded-xl border border-border bg-white hover:bg-slate-50 dark:bg-card dark:hover:bg-accent text-slate-800 dark:text-foreground font-semibold text-sm transition-all duration-200 shadow-sm flex items-center justify-center gap-3 hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
-                  >
-                    {googleLoading ? (
-                      <div className="flex items-center justify-between w-full">
-                        <div className="flex items-center gap-2.5 text-primary">
-                          <i className="fa-solid fa-circle-notch fa-spin text-sm" />
-                          <span className="text-xs sm:text-sm font-medium">กำลังเปิดหน้าต่าง Google...</span>
-                        </div>
-                        <span
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setGoogleLoading(false);
-                          }}
-                          className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 border border-red-200 dark:border-red-800 transition cursor-pointer"
-                        >
-                          ยกเลิก
-                        </span>
+              <div className="space-y-4">
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  disabled={submitting}
+                  className="w-full min-h-11 px-4 rounded-lg border border-border bg-background hover:bg-muted text-foreground font-semibold text-sm transition-colors duration-150 flex items-center justify-center gap-3 cursor-pointer"
+                >
+                  {googleLoading ? (
+                    <div className="flex items-center justify-between w-full">
+                      <div className="flex items-center gap-2.5 text-primary">
+                        <i className="fa-solid fa-circle-notch fa-spin text-sm" />
+                        <span className="text-xs sm:text-sm font-medium">กำลังเปิดหน้าต่าง Google...</span>
                       </div>
-                    ) : (
-                      <>
-                        <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
-                          <path
-                            fill="#4285F4"
-                            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                          />
-                          <path
-                            fill="#34A853"
-                            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                          />
-                          <path
-                            fill="#FBBC05"
-                            d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                          />
-                          <path
-                            fill="#EA4335"
-                            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                          />
-                        </svg>
-                        <span>ลงชื่อเข้าใช้ด้วย Google</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setGoogleLoading(false);
+                        }}
+                        className="text-xs font-semibold px-2.5 py-1 rounded-md bg-destructive/10 text-destructive border border-destructive/20 transition-colors cursor-pointer"
+                      >
+                        ยกเลิก
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          fill="#4285F4"
+                          d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                        />
+                      </svg>
+                      <span>เข้าสู่ระบบด้วยบัญชี Google</span>
+                    </>
+                  )}
+                </button>
 
-                <div className="relative my-3">
+                <div className="relative py-1">
                   <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-border/60" />
+                    <div className="w-full border-t border-border" />
                   </div>
                   <div className="relative flex justify-center text-xs">
-                    <span className="bg-card px-2 text-muted-foreground">หรือเข้าสู่ระบบด้วยอีเมล</span>
+                    <span className="bg-card px-2.5 text-muted-foreground">หรือใช้อีเมลและรหัสผ่าน</span>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-semibold text-foreground mb-1.5">
+                  <label htmlFor="login-email" className="block text-xs font-semibold text-foreground mb-1.5">
                     อีเมล
                   </label>
                   <input
+                    id="login-email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="teacher@school.ac.th"
-                    className="w-full px-4 py-2.5 rounded-xl bg-background/60 border border-border focus:outline-none focus:ring-2 focus:ring-ring text-foreground placeholder:text-muted-foreground/70 text-sm"
+                    placeholder="name@school.ac.th"
+                    className="w-full h-11 px-3.5 rounded-lg bg-background border border-input text-foreground text-sm placeholder:text-muted-foreground transition-colors duration-150"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-foreground mb-1.5">
+                  <label htmlFor="login-teacher-password" className="block text-xs font-semibold text-foreground mb-1.5">
                     รหัสผ่าน
                   </label>
                   <input
+                    id="login-teacher-password"
                     type="password"
                     minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full px-4 py-2.5 rounded-xl bg-background/60 border border-border focus:outline-none focus:ring-2 focus:ring-ring text-foreground placeholder:text-muted-foreground/70 text-sm"
+                    placeholder="รหัสผ่านอย่างน้อย 6 ตัวอักษร"
+                    className="w-full h-11 px-3.5 rounded-lg bg-background border border-input text-foreground text-sm placeholder:text-muted-foreground transition-colors duration-150"
                   />
                 </div>
               </div>
@@ -338,33 +400,35 @@ export default function Login() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-all duration-300 shadow-lg shadow-primary/25 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-60 disabled:hover:translate-y-0 flex items-center justify-center gap-2 mt-2"
+              className="w-full min-h-11 px-4 rounded-lg bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors duration-150 shadow-xs disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer mt-2"
             >
               {submitting ? (
-                <i className="fa-solid fa-circle-notch fa-spin" />
-              ) : (
                 <>
-                  เข้าสู่ระบบ <i className="fa-solid fa-arrow-right text-xs" />
+                  <i className="fa-solid fa-circle-notch fa-spin text-xs" />
+                  <span>กำลังเข้าสู่ระบบ...</span>
                 </>
+              ) : (
+                <span>เข้าสู่ระบบ</span>
               )}
             </button>
           </form>
 
-          <p className="text-center text-sm text-muted-foreground mt-8">
-            ยังไม่มีบัญชี?{" "}
-            <Link href="/register" className="text-primary font-semibold hover:underline">
-              สมัครสมาชิก
-            </Link>
-          </p>
-
-          <div className="pt-4 mt-6 border-t border-border/40 text-center">
-            <Link
-              href="/admin-register"
-              className="text-xs text-muted-foreground/70 hover:text-primary transition-colors inline-flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-shield-halved text-[11px]" />
-              ลงทะเบียนสำหรับผู้ดูแลระบบสถานศึกษา (Admin)
-            </Link>
+          <div className="mt-6 pt-5 border-t border-border space-y-2.5 text-center text-xs text-muted-foreground">
+            <p>
+              สำหรับครูที่ได้รับรหัสเชิญแล้ว{" "}
+              <Link href="/register" className="text-primary font-semibold hover:underline">
+                ลงทะเบียนบุคลากร
+              </Link>
+            </p>
+            <p>
+              <Link
+                href="/admin-register"
+                className="text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-1.5"
+              >
+                <i className="fa-solid fa-building-shield text-[11px]" />
+                <span>ลงทะเบียนสำหรับผู้ดูแลระบบสถานศึกษา (Admin)</span>
+              </Link>
+            </p>
           </div>
         </div>
       </div>

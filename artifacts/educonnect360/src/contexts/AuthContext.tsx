@@ -20,10 +20,14 @@ import {
 import { doc, getDoc, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "@/lib/firebase";
 import {
+  buildSchoolId,
   checkAdminWhitelist,
+  checkTeacherNameDuplicate,
   createUserProfile,
+  ensureSchoolRecord,
   generateParentViewToken,
   getUserProfile,
+  normalizeThaiName,
 } from "@/lib/firestore";
 import type { User, UserRole, SchoolLocationInfo } from "@/types";
 
@@ -55,6 +59,7 @@ interface AuthContextValue {
   resendVerificationEmail: () => Promise<void>;
   reloadUser: () => Promise<FirebaseUser | null>;
   login: (email: string, password: string) => Promise<void>;
+  provisionPreImportedStudentAuth: (email: string, password: string, displayName: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   selectGoogleAccount: () => Promise<FirebaseUser>;
   registerTeacherWithEmail: (
@@ -90,7 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
-        const userProfile = await getUserProfile(user.uid);
+        const userProfile = await getUserProfile(user.uid, user.email || undefined);
         setProfile(userProfile);
       } else {
         setProfile(null);
@@ -183,26 +188,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error("ไม่พบรหัสลงทะเบียนบุคลากร หรือรหัสนี้ถูกใช้งานไปแล้ว");
       }
 
+      const inviteData = inviteSnap.data() || {};
+      const resolvedSchoolId =
+        (inviteData.schoolId as string) ||
+        buildSchoolId(
+          inviteData.schoolName as string,
+          inviteData.province as string,
+          inviteData.district as string,
+          inviteData.subDistrict as string,
+        );
+
+      if (resolvedSchoolId) {
+        const dupCheck = await checkTeacherNameDuplicate(displayName, resolvedSchoolId);
+        if (dupCheck.isDuplicate) {
+          throw new Error(
+            `ในโรงเรียนนี้มีบุคลากรชื่อ "${dupCheck.existingName}" ลงทะเบียนไว้แล้ว ไม่สามารถใช้ชื่อซ้ำกันได้`
+          );
+        }
+      }
+
       // Create Firebase Auth Account
       const credential = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(credential.user, { displayName });
+      const normalizedName = normalizeThaiName(displayName);
 
       // Run Transaction to atomically create user profile and consume invite code
+      const database = db!;
       try {
-        await runTransaction(db, async (transaction) => {
+        await runTransaction(database, async (transaction) => {
           const freshInviteSnap = await transaction.get(inviteRef);
           if (!freshInviteSnap.exists() || freshInviteSnap.data()?.isUsed === true) {
             throw new Error("ไม่พบรหัสลงทะเบียนบุคลากร หรือรหัสนี้ถูกใช้งานไปแล้ว");
           }
 
-          const userRef = doc(db, "users", credential.user.uid);
+          const userRef = doc(database, "users", credential.user.uid);
           transaction.set(userRef, {
             uid: credential.user.uid,
             email,
             displayName,
             fullName: displayName,
+            searchName: normalizedName.searchName,
+            normalizedFullName: normalizedName.normalizedFullName,
             role: "teacher",
             inviteCodeUsed: cleanCode,
+            schoolId: resolvedSchoolId || "",
+            schoolName: inviteData.schoolName || "",
+            affiliation: inviteData.affiliation || "",
+            secArea: inviteData.secArea || "",
+            province: inviteData.province || "",
+            district: inviteData.district || "",
+            subDistrict: inviteData.subDistrict || "",
+            postalCode: inviteData.postalCode || "",
             linkedStudentIds: [],
             photoURL: null,
             createdAt: serverTimestamp(),
@@ -282,8 +318,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("รหัสความปลอดภัยผู้ดูแลระบบ (Admin Security Key) ไม่ถูกต้อง");
     }
 
+    if (!schoolInfo?.schoolName?.trim() || !schoolInfo?.province?.trim() || !schoolInfo?.district?.trim() || !schoolInfo?.subDistrict?.trim()) {
+      throw new Error("กรุณากรอกชื่อโรงเรียน จังหวัด อำเภอ/เขต และตำบล/แขวง ให้ครบถ้วนเพื่อแยกสถานศึกษา");
+    }
+
+    const schoolId = await ensureSchoolRecord(schoolInfo);
+    const dupCheck = await checkTeacherNameDuplicate(displayName, schoolId);
+    if (dupCheck.isDuplicate) {
+      throw new Error(
+        `ในโรงเรียน ${schoolInfo.schoolName.trim()} (ต.${schoolInfo.subDistrict.trim()} อ.${schoolInfo.district.trim()} จ.${schoolInfo.province.trim()}) มีบุคลากรชื่อ "${dupCheck.existingName}" ลงทะเบียนไว้แล้ว ไม่สามารถใช้ชื่อซ้ำกันได้`
+      );
+    }
+
     const credential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
     await updateProfile(credential.user, { displayName });
+    if (!credential.user.emailVerified) {
+      sendEmailVerification(credential.user).catch((err) =>
+        console.warn("Could not send admin verification email:", err),
+      );
+    }
+    const normalizedName = normalizeThaiName(displayName);
 
     const userRef = doc(db, "users", credential.user.uid);
     await setDoc(userRef, {
@@ -291,8 +345,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: cleanEmail,
       displayName,
       fullName: displayName,
+      searchName: normalizedName.searchName,
+      normalizedFullName: normalizedName.normalizedFullName,
       role: "admin",
-      schoolName: schoolInfo?.schoolName || "",
+      schoolId,
+      schoolName: schoolInfo?.schoolName?.trim() || "",
       affiliation: schoolInfo?.affiliation || "",
       secArea: schoolInfo?.secArea || "",
       address: schoolInfo?.address || "",
@@ -351,7 +408,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("รหัสความปลอดภัยผู้ดูแลระบบ (Admin Security Key) ไม่ถูกต้อง");
     }
 
+    if (!schoolInfo?.schoolName?.trim() || !schoolInfo?.province?.trim() || !schoolInfo?.district?.trim() || !schoolInfo?.subDistrict?.trim()) {
+      throw new Error("กรุณากรอกชื่อโรงเรียน จังหวัด อำเภอ/เขต และตำบล/แขวง ให้ครบถ้วนเพื่อแยกสถานศึกษา");
+    }
+
+    const schoolId = await ensureSchoolRecord(schoolInfo, user.uid);
+    const dupCheck = await checkTeacherNameDuplicate(displayName, schoolId);
+    if (dupCheck.isDuplicate) {
+      throw new Error(
+        `ในโรงเรียน ${schoolInfo.schoolName.trim()} (ต.${schoolInfo.subDistrict.trim()} อ.${schoolInfo.district.trim()} จ.${schoolInfo.province.trim()}) มีบุคลากรชื่อ "${dupCheck.existingName}" ลงทะเบียนไว้แล้ว ไม่สามารถใช้ชื่อซ้ำกันได้`
+      );
+    }
+
     await updateProfile(user, { displayName });
+    const normalizedName = normalizeThaiName(displayName);
 
     if (password && password.length >= 6) {
       try {
@@ -367,8 +437,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: cleanEmail,
       displayName,
       fullName: displayName,
+      searchName: normalizedName.searchName,
+      normalizedFullName: normalizedName.normalizedFullName,
       role: "admin",
-      schoolName: schoolInfo?.schoolName || "",
+      schoolId,
+      schoolName: schoolInfo?.schoolName?.trim() || "",
       affiliation: schoolInfo?.affiliation || "",
       secArea: schoolInfo?.secArea || "",
       address: schoolInfo?.address || "",
@@ -403,12 +476,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function login(email: string, password: string) {
     if (!auth) throw new Error("Firebase Auth is not configured.");
     const credential = await signInWithEmailAndPassword(auth, email, password);
-    const userProfile = await getUserProfile(credential.user.uid);
+    const userProfile = await getUserProfile(credential.user.uid, credential.user.email || email);
     if (!userProfile) {
       await signOut(auth);
       setFirebaseUser(null);
       setProfile(null);
       throw new Error("ยังไม่พบบัญชีผู้ใช้งานในระบบ กรุณาลงทะเบียนก่อนเข้าสู่ระบบ (กด 'สมัครสมาชิก' ด้านล่าง)");
+    }
+    setFirebaseUser(credential.user);
+    setProfile(userProfile);
+  }
+
+  async function provisionPreImportedStudentAuth(email: string, password: string, displayName: string) {
+    if (!auth) throw new Error("Firebase Auth is not configured.");
+    const authPassword = password.length >= 6 ? password : `STD_PASS_${password}`;
+    const credential = await createUserWithEmailAndPassword(auth, email, authPassword);
+    await updateProfile(credential.user, { displayName });
+    const userProfile = await getUserProfile(credential.user.uid, email);
+    if (!userProfile) {
+      await signOut(auth);
+      throw new Error("ไม่พบข้อมูลนักเรียนในระบบ");
     }
     setFirebaseUser(credential.user);
     setProfile(userProfile);
@@ -470,34 +557,100 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("ไม่พบรหัสลงทะเบียนบุคลากร หรือรหัสนี้ถูกใช้งานไปแล้ว");
     }
 
+    const inviteData = inviteSnap.data() || {};
+    if (
+      inviteData.schoolId &&
+      schoolInfo?.schoolName?.trim() &&
+      schoolInfo?.province?.trim() &&
+      schoolInfo?.district?.trim() &&
+      schoolInfo?.subDistrict?.trim()
+    ) {
+      const typedSchoolId = buildSchoolId(
+        schoolInfo.schoolName,
+        schoolInfo.province,
+        schoolInfo.district,
+        schoolInfo.subDistrict,
+      );
+      if (typedSchoolId && typedSchoolId !== inviteData.schoolId) {
+        throw new Error(
+          `รหัสเชิญนี้ผูกอยู่กับ "${inviteData.schoolName || "สถานศึกษาอื่น"}" (ต.${inviteData.subDistrict || "-"} อ.${inviteData.district || "-"} จ.${inviteData.province || "-"}) ไม่ตรงกับสถานศึกษาและพื้นที่ที่คุณกรอก`
+        );
+      }
+    }
+
+    const resolvedSchoolInfo: SchoolLocationInfo = {
+      schoolId: inviteData.schoolId || schoolInfo?.schoolId,
+      schoolName: inviteData.schoolName || schoolInfo?.schoolName || "",
+      affiliation: inviteData.affiliation || schoolInfo?.affiliation || "",
+      secArea: inviteData.secArea || schoolInfo?.secArea || "",
+      address: schoolInfo?.address || "",
+      moo: schoolInfo?.moo || "",
+      postalCode: inviteData.postalCode || schoolInfo?.postalCode || "",
+      province: inviteData.province || schoolInfo?.province || "",
+      district: inviteData.district || schoolInfo?.district || "",
+      subDistrict: inviteData.subDistrict || schoolInfo?.subDistrict || "",
+    };
+
+    if (
+      !resolvedSchoolInfo.schoolId &&
+      (!resolvedSchoolInfo.schoolName?.trim() ||
+        !resolvedSchoolInfo.province?.trim() ||
+        !resolvedSchoolInfo.district?.trim() ||
+        !resolvedSchoolInfo.subDistrict?.trim())
+    ) {
+      throw new Error("กรุณากรอกชื่อโรงเรียน จังหวัด อำเภอ/เขต และตำบล/แขวง ให้ครบถ้วนเพื่อแยกสถานศึกษา");
+    }
+
+    const resolvedSchoolId =
+      resolvedSchoolInfo.schoolId ||
+      (await ensureSchoolRecord(resolvedSchoolInfo)) ||
+      buildSchoolId(
+        resolvedSchoolInfo.schoolName,
+        resolvedSchoolInfo.province,
+        resolvedSchoolInfo.district,
+        resolvedSchoolInfo.subDistrict,
+      );
+
+    const dupCheck = await checkTeacherNameDuplicate(displayName, resolvedSchoolId);
+    if (dupCheck.isDuplicate) {
+      throw new Error(
+        `ในโรงเรียน ${resolvedSchoolInfo.schoolName} (ต.${resolvedSchoolInfo.subDistrict || "-"} อ.${resolvedSchoolInfo.district || "-"} จ.${resolvedSchoolInfo.province || "-"}) มีบุคลากรชื่อ "${dupCheck.existingName}" ลงทะเบียนไว้แล้ว ไม่สามารถใช้ชื่อซ้ำกันได้`
+      );
+    }
+
     const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
     const user = cred.user;
+    const normalizedName = normalizeThaiName(displayName);
 
     await updateProfile(user, { displayName });
 
-    await runTransaction(db, async (transaction) => {
+    const database = db!;
+    await runTransaction(database, async (transaction) => {
       const freshInviteSnap = await transaction.get(inviteRef);
       if (!freshInviteSnap.exists() || freshInviteSnap.data()?.isUsed === true) {
         throw new Error("ไม่พบรหัสลงทะเบียนบุคลากร หรือรหัสนี้ถูกใช้งานไปแล้ว");
       }
 
-      const userRef = doc(db, "users", user.uid);
+      const userRef = doc(database, "users", user.uid);
       transaction.set(userRef, {
         uid: user.uid,
         email: cleanEmail,
         displayName,
         fullName: displayName,
+        searchName: normalizedName.searchName,
+        normalizedFullName: normalizedName.normalizedFullName,
         role: "teacher",
         inviteCodeUsed: cleanCode,
-        schoolName: schoolInfo?.schoolName || "",
-        affiliation: schoolInfo?.affiliation || "",
-        secArea: schoolInfo?.secArea || "",
-        address: schoolInfo?.address || "",
-        moo: schoolInfo?.moo || "",
-        postalCode: schoolInfo?.postalCode || "",
-        province: schoolInfo?.province || "",
-        district: schoolInfo?.district || "",
-        subDistrict: schoolInfo?.subDistrict || "",
+        schoolId: resolvedSchoolId,
+        schoolName: resolvedSchoolInfo.schoolName || "",
+        affiliation: resolvedSchoolInfo.affiliation || "",
+        secArea: resolvedSchoolInfo.secArea || "",
+        address: resolvedSchoolInfo.address || "",
+        moo: resolvedSchoolInfo.moo || "",
+        postalCode: resolvedSchoolInfo.postalCode || "",
+        province: resolvedSchoolInfo.province || "",
+        district: resolvedSchoolInfo.district || "",
+        subDistrict: resolvedSchoolInfo.subDistrict || "",
         linkedStudentIds: [],
         photoURL: null,
         createdAt: serverTimestamp(),
@@ -542,7 +695,69 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("ไม่พบรหัสลงทะเบียนบุคลากร หรือรหัสนี้ถูกใช้งานไปแล้ว");
     }
 
+    const inviteData = inviteSnap.data() || {};
+    if (
+      inviteData.schoolId &&
+      schoolInfo?.schoolName?.trim() &&
+      schoolInfo?.province?.trim() &&
+      schoolInfo?.district?.trim() &&
+      schoolInfo?.subDistrict?.trim()
+    ) {
+      const typedSchoolId = buildSchoolId(
+        schoolInfo.schoolName,
+        schoolInfo.province,
+        schoolInfo.district,
+        schoolInfo.subDistrict,
+      );
+      if (typedSchoolId && typedSchoolId !== inviteData.schoolId) {
+        throw new Error(
+          `รหัสเชิญนี้ผูกอยู่กับ "${inviteData.schoolName || "สถานศึกษาอื่น"}" (ต.${inviteData.subDistrict || "-"} อ.${inviteData.district || "-"} จ.${inviteData.province || "-"}) ไม่ตรงกับสถานศึกษาและพื้นที่ที่คุณกรอก`
+        );
+      }
+    }
+
+    const resolvedSchoolInfo: SchoolLocationInfo = {
+      schoolId: inviteData.schoolId || schoolInfo?.schoolId,
+      schoolName: inviteData.schoolName || schoolInfo?.schoolName || "",
+      affiliation: inviteData.affiliation || schoolInfo?.affiliation || "",
+      secArea: inviteData.secArea || schoolInfo?.secArea || "",
+      address: schoolInfo?.address || "",
+      moo: schoolInfo?.moo || "",
+      postalCode: inviteData.postalCode || schoolInfo?.postalCode || "",
+      province: inviteData.province || schoolInfo?.province || "",
+      district: inviteData.district || schoolInfo?.district || "",
+      subDistrict: inviteData.subDistrict || schoolInfo?.subDistrict || "",
+    };
+
+    if (
+      !resolvedSchoolInfo.schoolId &&
+      (!resolvedSchoolInfo.schoolName?.trim() ||
+        !resolvedSchoolInfo.province?.trim() ||
+        !resolvedSchoolInfo.district?.trim() ||
+        !resolvedSchoolInfo.subDistrict?.trim())
+    ) {
+      throw new Error("กรุณากรอกชื่อโรงเรียน จังหวัด อำเภอ/เขต และตำบล/แขวง ให้ครบถ้วนเพื่อแยกสถานศึกษา");
+    }
+
+    const resolvedSchoolId =
+      resolvedSchoolInfo.schoolId ||
+      (await ensureSchoolRecord(resolvedSchoolInfo, user.uid)) ||
+      buildSchoolId(
+        resolvedSchoolInfo.schoolName,
+        resolvedSchoolInfo.province,
+        resolvedSchoolInfo.district,
+        resolvedSchoolInfo.subDistrict,
+      );
+
+    const dupCheck = await checkTeacherNameDuplicate(displayName, resolvedSchoolId);
+    if (dupCheck.isDuplicate) {
+      throw new Error(
+        `ในโรงเรียน ${resolvedSchoolInfo.schoolName} (ต.${resolvedSchoolInfo.subDistrict || "-"} อ.${resolvedSchoolInfo.district || "-"} จ.${resolvedSchoolInfo.province || "-"}) มีบุคลากรชื่อ "${dupCheck.existingName}" ลงทะเบียนไว้แล้ว ไม่สามารถใช้ชื่อซ้ำกันได้`
+      );
+    }
+
     await updateProfile(user, { displayName });
+    const normalizedName = normalizeThaiName(displayName);
 
     if (password && password.length >= 6) {
       try {
@@ -553,29 +768,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     // Atomically create user profile and consume invite code
-    await runTransaction(db, async (transaction) => {
+    const database = db!;
+    await runTransaction(database, async (transaction) => {
       const freshInviteSnap = await transaction.get(inviteRef);
       if (!freshInviteSnap.exists() || freshInviteSnap.data()?.isUsed === true) {
         throw new Error("ไม่พบรหัสลงทะเบียนบุคลากร หรือรหัสนี้ถูกใช้งานไปแล้ว");
       }
 
-      const userRef = doc(db, "users", user.uid);
+      const userRef = doc(database, "users", user.uid);
       transaction.set(userRef, {
         uid: user.uid,
         email: user.email || "",
         displayName,
         fullName: displayName,
+        searchName: normalizedName.searchName,
+        normalizedFullName: normalizedName.normalizedFullName,
         role: "teacher",
         inviteCodeUsed: cleanCode,
-        schoolName: schoolInfo?.schoolName || "",
-        affiliation: schoolInfo?.affiliation || "",
-        secArea: schoolInfo?.secArea || "",
-        address: schoolInfo?.address || "",
-        moo: schoolInfo?.moo || "",
-        postalCode: schoolInfo?.postalCode || "",
-        province: schoolInfo?.province || "",
-        district: schoolInfo?.district || "",
-        subDistrict: schoolInfo?.subDistrict || "",
+        schoolId: resolvedSchoolId,
+        schoolName: resolvedSchoolInfo.schoolName || "",
+        affiliation: resolvedSchoolInfo.affiliation || "",
+        secArea: resolvedSchoolInfo.secArea || "",
+        address: resolvedSchoolInfo.address || "",
+        moo: resolvedSchoolInfo.moo || "",
+        postalCode: resolvedSchoolInfo.postalCode || "",
+        province: resolvedSchoolInfo.province || "",
+        district: resolvedSchoolInfo.district || "",
+        subDistrict: resolvedSchoolInfo.subDistrict || "",
         linkedStudentIds: [],
         photoURL: user.photoURL || null,
         createdAt: serverTimestamp(),
@@ -621,6 +840,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         resendVerificationEmail,
         reloadUser,
         login,
+        provisionPreImportedStudentAuth,
         loginWithGoogle,
         selectGoogleAccount,
         registerTeacherWithEmail,

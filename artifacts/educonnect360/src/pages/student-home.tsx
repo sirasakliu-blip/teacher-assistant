@@ -8,6 +8,7 @@ import {
   getLeaveRequestsForStudent,
 } from "@/lib/firestore";
 import { coverGradient } from "@/lib/covers";
+import { useThemeToggle } from "@/components/teacher-nav";
 import type { Class, LeaveRequest } from "@/types";
 import { LeaveRequestModal } from "@/components/leave-request-modal";
 import { LeaveDocumentModal } from "@/components/leave-document-modal";
@@ -17,6 +18,7 @@ import { StudentSchedulePanel } from "@/components/student-schedule-panel";
 export default function StudentHome() {
   const { profile, logout } = useAuth();
   const { toast } = useToast();
+  const { isDark, toggleTheme } = useThemeToggle();
   const [classes, setClasses] = useState<Class[]>([]);
   const [loading, setLoading] = useState(true);
   const [showJoin, setShowJoin] = useState(false);
@@ -85,92 +87,116 @@ export default function StudentHome() {
   }
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden font-sans">
-      <div className="absolute top-[-20%] right-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] left-[-10%] w-[55%] h-[55%] bg-teal-500/5 rounded-full blur-[120px] pointer-events-none" />
+    <div className="min-h-[100dvh] w-full bg-background overflow-x-clip font-sans">
+      <header className="sticky top-0 z-40 w-full nav-frosted">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+          <Link href="/student" className="flex items-center gap-2.5 shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground shadow-xs">
+              <i className="fa-solid fa-graduation-cap text-base" />
+            </div>
+            <span className="text-lg font-bold tracking-tight text-foreground">
+              EduConnect<span className="text-primary">360</span>
+            </span>
+          </Link>
 
-      <nav className="w-full px-6 md:px-10 py-5 flex items-center justify-between relative z-10 glass-panel border-x-0 border-t-0 rounded-none">
-        <Link href="/student" className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20">
-            <i className="fa-solid fa-graduation-cap text-lg" />
-          </div>
-          <span className="text-xl font-bold tracking-tight text-foreground">
-            EduConnect<span className="text-primary font-extrabold">360</span>
-          </span>
-        </Link>
-        <div className="flex items-center gap-4">
-          <div className="hidden sm:flex items-center gap-2.5 text-sm font-medium text-muted-foreground glass-panel px-3.5 py-1.5 rounded-xl border border-border/60">
-            <i className="fa-solid fa-user-graduate text-primary" />
-            <span className="font-semibold text-foreground">{profile?.displayName}</span>
-            {profile?.studentId && (
-              <span className="text-xs px-2 py-0.5 rounded-md bg-primary/10 text-primary font-mono font-bold border border-primary/20">
-                รหัส: {profile.studentId}
-              </span>
-            )}
-            {profile?.gradeLevel && (
-              <span className="text-xs px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200 flex items-center gap-1 shadow-2xs">
-                <i className="fa-solid fa-door-open text-[10px] text-emerald-600" />
-                ชั้น {profile.gradeLevel}
-              </span>
-            )}
-          </div>
-          <button
-            onClick={() => setShowChangePassword(true)}
-            className="px-3.5 py-2 rounded-lg glass-panel text-sm font-semibold text-foreground hover:bg-white/60 dark:hover:bg-black/20 transition-all flex items-center gap-2"
-            title="เปลี่ยนรหัสผ่าน"
-          >
-            <i className="fa-solid fa-key text-primary" />
-            <span className="hidden sm:inline">เปลี่ยนรหัสผ่าน</span>
-          </button>
-          <button
-            onClick={logout}
-            className="px-4 py-2 rounded-lg glass-panel text-sm font-semibold text-foreground hover:bg-white/60 dark:hover:bg-black/20 transition-all flex items-center gap-2"
-          >
-            <i className="fa-solid fa-right-from-bracket" /> ออกจากระบบ
-          </button>
-        </div>
-      </nav>
-
-      <main className="relative z-10 max-w-6xl mx-auto px-6 md:px-10 py-10">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 animate-fade-in-up">
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-3xl font-extrabold text-foreground">ห้องเรียนของฉัน</h1>
+          <div className="flex items-center gap-2">
+            <div className="hidden md:flex items-center gap-2 text-xs font-medium text-muted-foreground bg-muted/60 px-3 py-1.5 rounded-lg border border-border">
+              <i className="fa-solid fa-user-graduate text-primary" />
+              <span className="font-semibold text-foreground">{profile?.displayName}</span>
               {profile?.studentId && (
-                <span className="text-xs px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-mono font-bold border border-primary/20">
-                  รหัสนักเรียน: {profile.studentId}
+                <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary font-mono font-semibold">
+                  {profile.studentId}
                 </span>
               )}
               {profile?.gradeLevel && (
-                <span className="text-xs px-3 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 flex items-center gap-1.5 shadow-xs">
-                  <i className="fa-solid fa-door-open text-emerald-600" />
-                  ชั้นเรียน / ห้อง: {profile.gradeLevel}
+                <span className="px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground font-semibold">
+                  {profile.gradeLevel}
                 </span>
               )}
             </div>
-            <p className="text-muted-foreground mt-1">
-              ยินดีต้อนรับ {profile?.displayName}
-              {profile?.gradeLevel ? ` (นักเรียนชั้น ${profile.gradeLevel})` : ""} &middot; ตรวจสอบตารางเรียน เช็คชื่อเข้าเรียน และส่งหนังสือใบลา
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-colors duration-150 inline-flex items-center justify-center cursor-pointer"
+              title={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
+              aria-label={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
+            >
+              <i className={`fa-solid ${isDark ? "fa-sun" : "fa-moon"} text-xs`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowChangePassword(true)}
+              className="h-9 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
+              title="เปลี่ยนรหัสผ่าน"
+            >
+              <i className="fa-solid fa-key text-primary" />
+              <span className="hidden sm:inline">รหัสผ่าน</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={logout}
+              className="h-9 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <i className="fa-solid fa-right-from-bracket text-muted-foreground" />
+              <span className="hidden sm:inline">ออกจากระบบ</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-border">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              {profile?.studentId && (
+                <span className="text-xs px-2.5 py-1 rounded-md bg-primary/10 text-primary font-mono font-semibold border border-primary/20">
+                  รหัสประจำตัว {profile.studentId}
+                </span>
+              )}
+              {profile?.gradeLevel && (
+                <span className="text-xs px-2.5 py-1 rounded-md bg-secondary text-secondary-foreground font-semibold border border-border inline-flex items-center gap-1.5">
+                  <i className="fa-solid fa-door-open text-primary text-[11px]" />
+                  <span>ชั้น {profile.gradeLevel}</span>
+                </span>
+              )}
+              {profile?.schoolName && (
+                <span className="text-xs px-2.5 py-1 rounded-md bg-muted text-muted-foreground font-medium border border-border">
+                  {profile.schoolName}
+                </span>
+              )}
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+              ห้องเรียนของฉัน
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              สวัสดี {profile?.displayName} &middot; ตรวจสอบตารางเรียน ส่งงาน และยื่นหนังสือลาเรียน
             </p>
           </div>
-          <div className="flex items-center gap-3">
+
+          <div className="flex items-center gap-2.5 flex-wrap">
             <button
+              type="button"
               onClick={() => setShowLeaveList(true)}
-              className="px-4 py-3 rounded-xl glass-panel text-foreground font-semibold text-sm hover:bg-white/60 dark:hover:bg-black/20 transition-all flex items-center gap-2 border border-border"
+              className="h-10 px-4 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-xs sm:text-sm transition-colors duration-150 inline-flex items-center gap-2 cursor-pointer"
             >
               <i className="fa-solid fa-file-signature text-primary" />
               <span>หนังสือใบลา</span>
               {leaveRequests.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-primary/10 text-primary">
+                <span className="px-1.5 py-0.5 rounded-md text-xs font-bold bg-primary/10 text-primary">
                   {leaveRequests.length}
                 </span>
               )}
             </button>
             <button
+              type="button"
               onClick={() => setShowJoin(true)}
-              className="px-5 py-3 rounded-xl bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-all duration-300 shadow-lg shadow-primary/25 hover:-translate-y-0.5 active:translate-y-0 flex items-center gap-2"
+              className="h-10 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs sm:text-sm transition-colors duration-150 shadow-xs inline-flex items-center gap-2 cursor-pointer"
             >
-              <i className="fa-solid fa-key" /> เข้าร่วมด้วยรหัส
+              <i className="fa-solid fa-plus" />
+              <span>เข้าร่วมด้วยรหัส</span>
             </button>
           </div>
         </div>
@@ -181,93 +207,132 @@ export default function StudentHome() {
           studentClasses={classes}
         />
 
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center text-sm">
-              <i className="fa-solid fa-chalkboard text-xs" />
-            </span>
-            <h2 className="text-lg font-bold text-foreground">วิชาเรียน & ห้องเรียนของฉัน</h2>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground font-semibold">
+        <section aria-labelledby="student-classes-heading" className="space-y-4">
+          <div className="flex items-center gap-2.5">
+            <h2 id="student-classes-heading" className="text-lg font-bold text-foreground">
+              รายวิชาที่ลงทะเบียนเรียน
+            </h2>
+            <span className="text-xs px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-semibold border border-border">
               {classes.length} วิชา
             </span>
           </div>
-        </div>
 
-        {loading ? (
-          <div className="flex items-center justify-center py-24 text-muted-foreground gap-2">
-            <i className="fa-solid fa-circle-notch fa-spin text-primary" /> กำลังโหลด...
-          </div>
-        ) : classes.length === 0 ? (
-          <div className="glass-panel rounded-3xl p-16 text-center animate-fade-in-up">
-            <i className="fa-solid fa-door-open text-4xl text-primary/50 mb-4" />
-            <h3 className="text-xl font-bold text-foreground mb-2">ยังไม่ได้เข้าร่วมห้องเรียน</h3>
-            <p className="text-muted-foreground mb-6">
-              ขอรหัสห้องเรียน 6 หลักจากครูผู้สอนเพื่อเข้าร่วม
-            </p>
-            <button
-              onClick={() => setShowJoin(true)}
-              className="px-6 py-3 rounded-xl bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-all"
+          {loading ? (
+            <div
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+              aria-busy="true"
+              aria-label="กำลังโหลดรายวิชา"
             >
-              เข้าร่วมห้องเรียน
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {classes.map((cls, idx) => (
-              <Link
-                key={cls.id}
-                href={`/student/classes/${cls.id}`}
-                className="glass-panel rounded-3xl overflow-hidden group hover:-translate-y-1.5 transition-all duration-500 hover:shadow-2xl hover:shadow-primary/10 animate-fade-in-up"
-                style={{ animationDelay: `${idx * 80}ms`, animationFillMode: "both" } as React.CSSProperties}
-              >
-                <div className={`h-24 w-full bg-gradient-to-br ${coverGradient(cls.cover)} relative`}>
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <i className="fa-solid fa-book text-3xl text-white/90" />
+              {[0, 1, 2].map((skeletonId) => (
+                <div
+                  key={skeletonId}
+                  className="rounded-xl border border-border bg-card overflow-hidden animate-pulse"
+                >
+                  <div className="h-20 bg-muted" />
+                  <div className="p-5 space-y-2.5">
+                    <div className="h-5 w-2/3 rounded bg-muted" />
+                    <div className="h-3.5 w-1/3 rounded bg-muted" />
+                    <div className="h-3.5 w-1/2 rounded bg-muted pt-2" />
                   </div>
                 </div>
-                <div className="p-6">
-                  <h3 className="text-lg font-bold text-foreground mb-1">{cls.name}</h3>
-                  <p className="text-sm text-muted-foreground mb-4">{cls.gradeLevel}</p>
-                  <p className="text-sm text-muted-foreground flex items-center gap-1.5">
-                    <i className="fa-solid fa-chalkboard-user text-primary/70" /> {cls.teacherName}
-                  </p>
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          ) : classes.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card p-12 text-center space-y-4">
+              <div className="w-14 h-14 rounded-xl bg-primary/10 text-primary flex items-center justify-center text-2xl mx-auto">
+                <i className="fa-solid fa-door-open" />
+              </div>
+              <div className="space-y-1 max-w-sm mx-auto">
+                <h3 className="text-lg font-bold text-foreground">ยังไม่ได้เข้าร่วมห้องเรียน</h3>
+                <p className="text-sm text-muted-foreground">
+                  ขอรหัสห้องเรียน 6 หลักจากครูผู้สอนเพื่อเข้าร่วมรายวิชา
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowJoin(true)}
+                className="h-10 px-5 rounded-lg bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors duration-150 cursor-pointer"
+              >
+                เข้าร่วมห้องเรียนด้วยรหัส
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {classes.map((cls) => (
+                <Link
+                  key={cls.id}
+                  href={`/student/classes/${cls.id}`}
+                  className="group rounded-xl border border-border bg-card overflow-hidden shadow-2xs hover:border-primary/40 hover:shadow-md transition-all duration-150 ease-out flex flex-col"
+                >
+                  <div className={`h-20 w-full bg-gradient-to-br ${coverGradient(cls.cover)} relative px-4 py-3 flex items-start justify-between`}>
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-black/25 text-white text-xs font-semibold">
+                      {cls.gradeLevel || "รายวิชา"}
+                    </span>
+                    <i className="fa-solid fa-book-open text-lg text-white/80" />
+                  </div>
+                  <div className="p-5 flex-1 flex flex-col justify-between gap-3">
+                    <div>
+                      <h3 className="text-base font-bold text-foreground group-hover:text-primary transition-colors duration-150 line-clamp-1">
+                        {cls.name}
+                      </h3>
+                      <p className="text-xs text-muted-foreground mt-1 inline-flex items-center gap-1.5">
+                        <i className="fa-solid fa-chalkboard-user text-primary/80" />
+                        <span>ครูผู้สอน: {cls.teacherName}</span>
+                      </p>
+                    </div>
+                    <div className="pt-3 border-t border-border flex items-center justify-end text-xs font-semibold text-primary">
+                      <span className="inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform duration-150">
+                        เข้าสู่บทเรียน <i className="fa-solid fa-arrow-right text-[10px]" />
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
       </main>
 
       {showJoin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-md animate-fade-in-up">
-          <div className="rounded-3xl p-6 sm:p-8 w-full max-w-md bg-card text-card-foreground border border-border shadow-2xl relative z-10">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-foreground">เข้าร่วมห้องเรียน</h2>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="join-class-title"
+        >
+          <div className="rounded-xl p-6 w-full max-w-md bg-card text-card-foreground border border-border shadow-xl">
+            <div className="flex items-center justify-between mb-5">
+              <h2 id="join-class-title" className="text-lg font-bold text-foreground">
+                เข้าร่วมห้องเรียน
+              </h2>
               <button
+                type="button"
                 onClick={() => setShowJoin(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
+                aria-label="ปิดหน้าต่าง"
               >
                 <i className="fa-solid fa-xmark" />
               </button>
             </div>
-            <form onSubmit={handleJoin} className="space-y-5">
+            <form onSubmit={handleJoin} className="space-y-4">
               <div>
-                <label className="block text-sm font-semibold text-foreground mb-2">
-                  รหัสเข้าห้อง 6 หลัก
+                <label htmlFor="join-class-code" className="block text-sm font-semibold text-foreground mb-2">
+                  รหัสเข้าห้องเรียน 6 หลัก
                 </label>
                 <input
+                  id="join-class-code"
                   required
                   maxLength={6}
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                   placeholder="123456"
-                  className="w-full px-4 py-3 rounded-xl bg-background/60 border border-border focus:outline-none focus:ring-2 focus:ring-ring text-foreground text-center text-2xl tracking-[0.5em] font-mono font-bold"
+                  className="w-full h-12 px-4 rounded-lg bg-background border border-input text-foreground text-center text-2xl tracking-[0.4em] font-mono font-bold"
                 />
               </div>
               <button
                 type="submit"
                 disabled={joining || code.length !== 6}
-                className="w-full py-3.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-all shadow-lg shadow-primary/25 disabled:opacity-60 flex items-center justify-center gap-2"
+                className="w-full h-11 rounded-lg bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-colors duration-150 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
               >
                 {joining ? <i className="fa-solid fa-circle-notch fa-spin" /> : "เข้าร่วมห้องเรียน"}
               </button>
@@ -275,30 +340,41 @@ export default function StudentHome() {
           </div>
         </div>
       )}
+
       {/* Modal ยื่นใบลา / รายการใบลาของนักเรียน */}
       {showLeaveList && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-sm animate-fade-in-up">
-          <div className="bg-card w-full max-w-2xl rounded-3xl p-6 sm:p-8 shadow-2xl border border-border max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between pb-4 border-b border-border">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="student-leaves-title"
+        >
+          <div className="bg-card w-full max-w-2xl rounded-xl p-6 shadow-xl border border-border max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-border gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center text-lg">
+                <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center text-base">
                   <i className="fa-solid fa-file-signature" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-bold text-foreground">หนังสือใบลาของฉัน</h2>
+                  <h2 id="student-leaves-title" className="text-lg font-bold text-foreground">
+                    หนังสือใบลาของฉัน
+                  </h2>
                   <p className="text-xs text-muted-foreground">แบบฟอร์มใบลามาตรฐาน TH Sarabun PSK</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => setShowCreateLeave(true)}
-                  className="px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition-all flex items-center gap-1.5 shadow-sm"
+                  className="h-9 px-3.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <i className="fa-solid fa-plus" /> ยื่นใบลาใหม่
                 </button>
                 <button
+                  type="button"
                   onClick={() => setShowLeaveList(false)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
+                  aria-label="ปิดหน้าต่าง"
                 >
                   <i className="fa-solid fa-xmark" />
                 </button>
@@ -307,10 +383,10 @@ export default function StudentHome() {
 
             <div className="flex-1 overflow-y-auto py-4 space-y-3">
               {leaveRequests.length === 0 ? (
-                <div className="py-16 text-center text-muted-foreground">
-                  <i className="fa-solid fa-folder-open text-4xl text-primary/30 mb-3 block" />
-                  <p className="font-semibold text-foreground">ยังไม่มีประวัติการยื่นใบลา</p>
-                  <p className="text-xs mt-1">สามารถกดปุ่ม "ยื่นใบลาใหม่" เพื่อส่งหนังสือลาให้ครูที่ปรึกษาและครูผู้สอน</p>
+                <div className="py-14 text-center text-muted-foreground space-y-2">
+                  <i className="fa-solid fa-folder-open text-3xl text-muted-foreground/50 block" />
+                  <p className="font-semibold text-foreground text-sm">ยังไม่มีประวัติการยื่นใบลา</p>
+                  <p className="text-xs">กดปุ่ม &ldquo;ยื่นใบลาใหม่&rdquo; ด้านบนเพื่อส่งหนังสือลาถึงครูที่ปรึกษา</p>
                 </div>
               ) : (
                 leaveRequests.map((leave) => {
@@ -318,13 +394,15 @@ export default function StudentHome() {
                   return (
                     <div
                       key={leave.id}
-                      className="p-4 rounded-2xl bg-background/60 border border-border hover:border-primary/40 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-4 rounded-xl bg-background border border-border hover:border-primary/40 transition-colors duration-150 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 mb-1">
                           <span
-                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
-                              isSick ? "bg-amber-500/10 text-amber-700" : "bg-blue-500/10 text-blue-700"
+                            className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                              isSick
+                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                : "bg-blue-500/15 text-blue-700 dark:text-blue-300"
                             }`}
                           >
                             {isSick ? "ลาป่วย" : "ลากิจ"}
@@ -341,12 +419,12 @@ export default function StudentHome() {
 
                       <div className="flex items-center gap-2 shrink-0">
                         <span
-                          className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                          className={`px-2.5 py-1 rounded-md text-xs font-semibold ${
                             leave.status === "approved"
-                              ? "bg-emerald-500/10 text-emerald-600"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                               : leave.status === "rejected"
-                              ? "bg-red-500/10 text-red-600"
-                              : "bg-amber-500/10 text-amber-600"
+                              ? "bg-destructive/15 text-destructive"
+                              : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
                           }`}
                         >
                           {leave.status === "approved"
@@ -356,8 +434,9 @@ export default function StudentHome() {
                             : "รอการอนุมัติ"}
                         </span>
                         <button
+                          type="button"
                           onClick={() => setViewingLeave(leave)}
-                          className="px-3 py-1.5 rounded-xl bg-primary/10 text-primary text-xs font-bold hover:bg-primary/20 transition-all flex items-center gap-1"
+                          className="h-8 px-3 rounded-lg bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <i className="fa-solid fa-print" /> ดู/พิมพ์ใบลา
                         </button>

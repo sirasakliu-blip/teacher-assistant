@@ -1,167 +1,189 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'wouter';
-import { isFirebaseConfigured } from '@/lib/firebase';
-import { useAuth } from '@/contexts/AuthContext';
+import { Link } from "wouter";
+import { useAuth } from "@/contexts/AuthContext";
+import { useThemeToggle } from "@/components/teacher-nav";
 
 export default function Home() {
   const { firebaseUser, profile } = useAuth();
+  const { isDark, toggleTheme } = useThemeToggle();
+
   const dashboardHref = profile
-    ? profile.role === 'teacher'
-      ? '/teacher'
-      : profile.role === 'parent'
-      ? '/parent'
-      : '/student'
-    : '/login';
-  const [time, setTime] = useState(new Date());
+    ? profile.role === "admin"
+      ? "/admin"
+      : profile.role === "teacher"
+        ? "/teacher"
+        : profile.role === "parent"
+          ? "/parent"
+          : "/student"
+    : "/login";
 
-  useEffect(() => {
-    const timer = setInterval(() => setTime(new Date()), 60000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const formattedDate = time.toLocaleDateString('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-  });
+  const rolePortals = [
+    {
+      title: "สำหรับครูและบุคลากร",
+      desc: "จัดการห้องเรียน เช็คชื่อรายคาบ ตรวจการบ้าน สมุดคะแนน และผู้ช่วย AI ประจำฝ่ายบริหารงาน",
+      href: firebaseUser && (profile?.role === "teacher" || profile?.role === "admin") ? "/teacher" : "/login?role=teacher",
+      icon: "fa-chalkboard-user",
+      actionLabel: "เข้าใช้งานระบบครู",
+    },
+    {
+      title: "สำหรับนักเรียน",
+      desc: "เช็คชื่อเข้าเรียนด้วยตนเอง ส่งการบ้าน ตรวจสอบคะแนน ตารางเรียน และยื่นหนังสือใบลา",
+      href: firebaseUser && profile?.role === "student" ? "/student" : "/login",
+      icon: "fa-user-graduate",
+      actionLabel: "เข้าสู่ระบบนักเรียน",
+    },
+    {
+      title: "สำหรับผู้ปกครอง",
+      desc: "ติดตามการเข้าเรียนรายวัน งานค้าง ผลการเรียน และยื่นใบลาให้บุตรหลานแบบเรียลไทม์",
+      href: "/parent",
+      icon: "fa-people-roof",
+      actionLabel: "เปิดพอร์ทัลผู้ปกครอง",
+    },
+    {
+      title: "สำหรับผู้ดูแลสถานศึกษา (Admin)",
+      desc: "ออกรหัสเชิญครู นำเข้าข้อมูลนักเรียนจาก Excel จัดตารางเรียน และตั้งค่าฝ่าย AI ของโรงเรียน",
+      href: firebaseUser && profile?.role === "admin" ? "/admin" : "/admin-register",
+      icon: "fa-building-shield",
+      actionLabel: firebaseUser && profile?.role === "admin" ? "เปิดแผงควบคุม" : "ลงทะเบียนสถานศึกษา",
+    },
+  ];
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden flex flex-col font-sans">
-      {/* Background decorations */}
-      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[60%] h-[60%] bg-emerald-500/5 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute top-[20%] right-[10%] w-[30%] h-[30%] bg-teal-500/5 rounded-full blur-[100px] pointer-events-none" />
-      
-      {/* Navigation */}
-      <nav className="w-full px-6 md:px-10 py-5 flex items-center justify-between relative z-10 glass-panel border-x-0 border-t-0 rounded-none animate-fade-in-down">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20">
-            <i className="fa-solid fa-graduation-cap text-lg" />
-          </div>
-          <span className="text-xl font-bold tracking-tight text-foreground">
-            EduConnect<span className="text-primary font-extrabold">360</span>
-          </span>
-        </div>
-        
-        <div className="flex items-center gap-4 md:gap-6">
-          <Link
-            href="/parent"
-            className="text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors hidden sm:inline-flex items-center gap-2"
-          >
-            <i className="fa-solid fa-user-group text-primary" /> พอร์ทัลผู้ปกครอง
-          </Link>
-          <div className="hidden md:flex items-center gap-2.5 text-sm font-medium text-muted-foreground px-4 py-2 rounded-full glass-panel border-white/40">
-            <div className={`w-2 h-2 rounded-full ${isFirebaseConfigured ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]' : 'bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.8)]'}`} />
-            {isFirebaseConfigured ? 'System Online' : 'Connecting...'}
-          </div>
-          <Link
-            href={firebaseUser ? dashboardHref : '/login'}
-            className="px-5 py-2.5 rounded-lg bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-all duration-300 shadow-md shadow-primary/20 hover:shadow-lg hover:shadow-primary/30 hover:-translate-y-0.5 active:translate-y-0 inline-flex items-center"
-          >
-            {firebaseUser ? 'Dashboard' : 'Sign In'} <i className="fa-solid fa-arrow-right ml-2 text-xs opacity-80" />
-          </Link>
-        </div>
-      </nav>
-
-      {/* Main Content */}
-      <main className="flex-1 flex flex-col items-center justify-center p-6 relative z-10 max-w-7xl mx-auto w-full">
-        
-        {/* Hero Section */}
-        <div className="w-full max-w-4xl text-center mb-16 md:mb-24 mt-8 md:mt-0">
-          <div 
-            className="inline-flex items-center gap-2 px-5 py-2 rounded-full glass-panel text-sm font-semibold text-primary mb-8 animate-fade-in-up" 
-            style={{ animationDelay: '100ms', animationFillMode: 'both' }}
-          >
-            <i className="fa-regular fa-calendar-check" />
-            {formattedDate}
-          </div>
-          
-          <h1 
-            className="text-5xl md:text-7xl lg:text-8xl font-extrabold tracking-tight text-foreground mb-8 leading-[1.1] animate-fade-in-up"
-            style={{ animationDelay: '200ms', animationFillMode: 'both' }}
-          >
-            The heart of your <br className="hidden md:block" />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary via-emerald-500 to-teal-500">
-              digital campus.
+    <div className="min-h-[100dvh] w-full bg-background flex flex-col font-sans">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-20 w-full nav-frosted">
+        <div className="max-w-6xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground">
+              <i className="fa-solid fa-graduation-cap text-sm" />
+            </div>
+            <span className="text-lg font-bold tracking-tight text-foreground">
+              EduConnect<span className="text-primary">360</span>
             </span>
-          </h1>
-          
-          <p 
-            className="text-lg md:text-xl text-muted-foreground mb-12 max-w-2xl mx-auto leading-relaxed animate-fade-in-up"
-            style={{ animationDelay: '300ms', animationFillMode: 'both' }}
-          >
-            Manage classes, track attendance, and connect with students in a workspace designed for clarity, speed, and calm.
-          </p>
-          
-          <div 
-            className="flex flex-col sm:flex-row items-center justify-center gap-5 animate-fade-in-up"
-            style={{ animationDelay: '400ms', animationFillMode: 'both' }}
-          >
-            <Link
-              href={dashboardHref}
-              className="w-full sm:w-auto px-8 py-4 rounded-xl bg-primary text-primary-foreground font-semibold text-base hover:bg-primary/90 transition-all duration-300 shadow-xl shadow-primary/25 hover:shadow-2xl hover:shadow-primary/40 hover:-translate-y-1 active:translate-y-0 flex items-center justify-center gap-3"
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
+              className="w-9 h-9 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors duration-150 cursor-pointer"
             >
-              <i className="fa-solid fa-layer-group" />
-              Open Dashboard
+              <i className={`fa-solid ${isDark ? "fa-sun" : "fa-moon"} text-xs`} />
+            </button>
+
+            <Link
+              href="/register"
+              className="hidden sm:inline-flex items-center h-9 px-3.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold transition-colors duration-150"
+            >
+              ลงทะเบียนครู
             </Link>
+
             <Link
-              href="/parent"
-              className="w-full sm:w-auto px-8 py-4 rounded-xl glass-panel text-foreground font-semibold text-base hover:bg-white/60 dark:hover:bg-black/20 transition-all duration-300 flex items-center justify-center gap-3 hover:-translate-y-1 active:translate-y-0"
+              href={firebaseUser ? dashboardHref : "/login"}
+              className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-primary text-primary-foreground font-semibold text-xs sm:text-sm hover:bg-primary/90 transition-colors duration-150 shadow-xs"
             >
-              <i className="fa-solid fa-user-group text-primary" />
-              Parent Portal
+              <span>{firebaseUser ? "ไปยังแดชบอร์ด" : "เข้าสู่ระบบ"}</span>
             </Link>
           </div>
         </div>
+      </header>
 
-        {/* Feature Modules Grid */}
-        <div 
-          className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full animate-fade-in-up"
-          style={{ animationDelay: '600ms', animationFillMode: 'both' }}
-        >
-          {/* Card 1 */}
-          <div className="glass-panel p-8 rounded-3xl flex flex-col items-start group hover:-translate-y-2 transition-all duration-500 hover:shadow-2xl hover:shadow-primary/10 cursor-pointer border-white/40 dark:border-white/10 relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-bl-full transition-all duration-500 group-hover:scale-125 group-hover:bg-primary/10" />
-            <div className="w-14 h-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center text-2xl mb-6 group-hover:scale-110 group-hover:bg-primary group-hover:text-primary-foreground transition-all duration-500 shadow-inner">
-              <i className="fa-solid fa-users-rectangle" />
-            </div>
-            <h3 className="text-xl font-bold text-foreground mb-3">Class Management</h3>
-            <p className="text-base text-muted-foreground leading-relaxed flex-1 relative z-10">
-              Organize your subjects, schedules, and student rosters with intuitive tools that get out of your way.
+      {/* Main Content — Asymmetric Editorial Split */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20 flex items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start w-full">
+          {/* Left Column: Core Statement & Primary Actions */}
+          <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-28">
+            <h1 className="text-3xl sm:text-4xl lg:text-[2.6rem] font-bold tracking-tight text-foreground leading-[1.22]">
+              ระบบบริหารจัดการชั้นเรียนและงานวิชาการสำหรับสถานศึกษาไทย
+            </h1>
+
+            <p className="text-base text-muted-foreground leading-relaxed">
+              รองรับการแยกพื้นที่ข้อมูลรายโรงเรียนตามตำบล อำเภอ และจังหวัด เช็คชื่อเข้าเรียน สมุดคะแนน หนังสือใบลา ระบบแจ้งผู้ปกครองผ่าน LINE และผู้ช่วย AI ประจำฝ่ายบริหารงานสถานศึกษาในที่เดียว
             </p>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+              <Link
+                href={dashboardHref}
+                className="min-h-11 px-6 py-2.5 rounded-lg bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors duration-150 shadow-sm flex items-center justify-center gap-2"
+              >
+                <span>{firebaseUser ? "เข้าสู่หน้าจัดการของคุณ" : "เข้าสู่ระบบใช้งาน"}</span>
+                <i className="fa-solid fa-arrow-right text-xs" />
+              </Link>
+
+              <Link
+                href="/register"
+                className="min-h-11 px-5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-sm transition-colors duration-150 flex items-center justify-center"
+              >
+                ลงทะเบียนครูด้วยรหัสเชิญ
+              </Link>
+            </div>
+
+            <div className="pt-6 border-t border-border grid grid-cols-2 gap-4 text-xs text-muted-foreground">
+              <div>
+                <p className="font-semibold text-foreground mb-0.5">แยกข้อมูลรายสถานศึกษา</p>
+                <p>ผูกตามชื่อโรงเรียน ตำบล อำเภอ และจังหวัดอย่างอิสระ</p>
+              </div>
+              <div>
+                <p className="font-semibold text-foreground mb-0.5">เชื่อมต่อผู้ปกครอง</p>
+                <p>แจ้งเช็คชื่อ งานค้าง และผลการเรียนผ่าน LINE OA</p>
+              </div>
+            </div>
           </div>
 
-          {/* Card 2 */}
-          <div className="glass-panel p-8 rounded-3xl flex flex-col items-start group hover:-translate-y-2 transition-all duration-500 hover:shadow-2xl hover:shadow-emerald-500/10 cursor-pointer border-white/40 dark:border-white/10 relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/5 rounded-bl-full transition-all duration-500 group-hover:scale-125 group-hover:bg-emerald-500/10" />
-            <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center text-2xl mb-6 group-hover:scale-110 group-hover:bg-emerald-500 group-hover:text-white transition-all duration-500 shadow-inner">
-              <i className="fa-solid fa-clipboard-user" />
+          {/* Right Column: Actionable Role Directory */}
+          <div className="lg:col-span-7 space-y-3">
+            <div className="flex items-center justify-between pb-1">
+              <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                เลือกช่องทางเข้าใช้งานตามบทบาท
+              </h2>
             </div>
-            <h3 className="text-xl font-bold text-foreground mb-3">Smart Attendance</h3>
-            <p className="text-base text-muted-foreground leading-relaxed flex-1 relative z-10">
-              Log daily presence in seconds. Instantly identify patterns with automated insights and reporting.
-            </p>
-          </div>
 
-          {/* Card 3 */}
-          <div className="glass-panel p-8 rounded-3xl flex flex-col items-start group hover:-translate-y-2 transition-all duration-500 hover:shadow-2xl hover:shadow-teal-500/10 cursor-pointer border-white/40 dark:border-white/10 relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-teal-500/5 rounded-bl-full transition-all duration-500 group-hover:scale-125 group-hover:bg-teal-500/10" />
-            <div className="w-14 h-14 rounded-2xl bg-teal-500/10 text-teal-600 flex items-center justify-center text-2xl mb-6 group-hover:scale-110 group-hover:bg-teal-500 group-hover:text-white transition-all duration-500 shadow-inner">
-              <i className="fa-solid fa-chart-line" />
+            <div className="divide-y divide-border rounded-xl border border-border bg-card shadow-xs overflow-hidden">
+              {rolePortals.map((portal) => (
+                <Link
+                  key={portal.title}
+                  href={portal.href}
+                  className="p-5 sm:p-6 flex items-start justify-between gap-4 hover:bg-muted/50 transition-colors duration-150 group block"
+                >
+                  <div className="flex items-start gap-4 min-w-0">
+                    <div className="w-10 h-10 rounded-lg bg-secondary text-primary flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-primary group-hover:text-primary-foreground transition-colors duration-150">
+                      <i className={`fa-solid ${portal.icon} text-sm`} />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-base font-bold text-foreground group-hover:text-primary transition-colors duration-150">
+                        {portal.title}
+                      </h3>
+                      <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                        {portal.desc}
+                      </p>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary mt-2.5">
+                        {portal.actionLabel}
+                      </span>
+                    </div>
+                  </div>
+                  <i className="fa-solid fa-chevron-right text-xs text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all duration-150 mt-2 shrink-0" />
+                </Link>
+              ))}
             </div>
-            <h3 className="text-xl font-bold text-foreground mb-3">Campus Insights</h3>
-            <p className="text-base text-muted-foreground leading-relaxed flex-1 relative z-10">
-              Get a bird's-eye view of your educational ecosystem with real-time analytics and progress tracking.
-            </p>
           </div>
         </div>
       </main>
-      
-      <footer 
-        className="w-full py-8 text-center text-sm font-medium text-muted-foreground relative z-10 animate-fade-in-up"
-        style={{ animationDelay: '800ms', animationFillMode: 'both' }}
-      >
-        <p>EduConnect360 &copy; {new Date().getFullYear()}. Crafted for modern educators.</p>
+
+      <footer className="w-full border-t border-border py-6 px-4 sm:px-6 lg:px-8 text-xs text-muted-foreground">
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>EduConnect360 &copy; {new Date().getFullYear()} ระบบสารสนเทศเพื่อการบริหารจัดการชั้นเรียน</span>
+          <div className="flex items-center gap-4">
+            <Link href="/login" className="hover:text-foreground transition-colors">
+              เข้าสู่ระบบ
+            </Link>
+            <Link href="/register" className="hover:text-foreground transition-colors">
+              สมัครสมาชิกครู
+            </Link>
+            <Link href="/admin-register" className="hover:text-foreground transition-colors">
+              ลงทะเบียนผู้ดูแลโรงเรียน
+            </Link>
+          </div>
+        </div>
       </footer>
     </div>
   );

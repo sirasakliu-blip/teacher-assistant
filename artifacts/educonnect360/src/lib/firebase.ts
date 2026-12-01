@@ -11,13 +11,15 @@ import { type Auth, getAuth } from "firebase/auth";
 import { type Firestore, getFirestore } from "firebase/firestore";
 import { type FirebaseStorage, getStorage } from "firebase/storage";
 
+const viteEnv = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
+
 const requiredEnvVars = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyCSvi6-C3Gar4Fkb9EsxjbR5DVJ44o41AI",
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "educonnect360-d5c47.firebaseapp.com",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "educonnect360-d5c47",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "educonnect360-d5c47.firebasestorage.app",
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "296532522863",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:296532522863:web:8fc1b0b22fd4b1fb839a9a",
+  apiKey: viteEnv.VITE_FIREBASE_API_KEY || "AIzaSyCSvi6-C3Gar4Fkb9EsxjbR5DVJ44o41AI",
+  authDomain: viteEnv.VITE_FIREBASE_AUTH_DOMAIN || "educonnect360-d5c47.firebaseapp.com",
+  projectId: viteEnv.VITE_FIREBASE_PROJECT_ID || "educonnect360-d5c47",
+  storageBucket: viteEnv.VITE_FIREBASE_STORAGE_BUCKET || "educonnect360-d5c47.firebasestorage.app",
+  messagingSenderId: viteEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || "296532522863",
+  appId: viteEnv.VITE_FIREBASE_APP_ID || "1:296532522863:web:8fc1b0b22fd4b1fb839a9a",
 } as const;
 
 const missingKeys = Object.entries(requiredEnvVars)

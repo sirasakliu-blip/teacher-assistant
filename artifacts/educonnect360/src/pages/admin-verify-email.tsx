@@ -78,11 +78,8 @@ export default function AdminVerifyEmail() {
   }
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden flex items-center justify-center p-6 font-sans">
-      <div className="absolute top-[-15%] right-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] left-[-10%] w-[55%] h-[55%] bg-teal-500/5 rounded-full blur-[120px] pointer-events-none" />
-
-      <div className="w-full max-w-md relative z-10 animate-fade-in-up">
+    <div className="min-h-[100dvh] w-full bg-background flex items-center justify-center p-6 font-sans">
+      <div className="w-full max-w-md animate-fade-in-up">
         <Link
           href="/"
           className="flex items-center gap-3 justify-center mb-8 group w-fit mx-auto"

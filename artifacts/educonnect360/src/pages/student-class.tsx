@@ -146,11 +146,8 @@ export default function StudentClass() {
   }
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden font-sans">
-      <div className="absolute top-[-20%] right-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] left-[-10%] w-[55%] h-[55%] bg-teal-500/5 rounded-full blur-[120px] pointer-events-none" />
-
-      <nav className="w-full px-6 md:px-10 py-5 flex items-center justify-between relative z-10 glass-panel border-x-0 border-t-0 rounded-none">
+    <div className="min-h-[100dvh] w-full bg-background overflow-x-clip font-sans">
+      <nav className="sticky top-0 z-30 w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between nav-frosted">
         <Link href="/student" className="flex items-center gap-2 text-foreground font-semibold text-sm hover:text-primary transition-colors">
           <i className="fa-solid fa-arrow-left" /> ห้องเรียนของฉัน
         </Link>

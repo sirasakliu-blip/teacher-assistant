@@ -30,6 +30,20 @@ service cloud.firestore {
       );
     }
 
+    function sameSchool(resourceSchoolId) {
+      return resourceSchoolId == null ||
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        getUserData().schoolId == null ||
+        getUserData().schoolId == resourceSchoolId;
+    }
+
+    // 0. ข้อมูลโรงเรียน (Schools)
+    match /schools/{schoolId} {
+      allow read: if true;
+      allow create: if true;
+      allow update, delete: if isAdmin() && sameSchool(schoolId);
+    }
+
     // 1. ข้อมูลผู้ใช้และสิทธิ์ของครู/แอดมิน (Users)
     match /users/{userId} {
       allow read: if true;
@@ -38,8 +52,12 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 2. รหัสลงทะเบียนครู (Teacher Invites)
+    // 2. รหัสลงทะเบียนครูและแอดมิน (Teacher & Admin Invites)
     match /teacher_invites/{code} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+    match /admin_invites/{code} {
       allow read: if true;
       allow write: if isAuthenticated();
     }
@@ -95,8 +113,12 @@ service cloud.firestore {
       allow update, delete: if isAuthenticated();
     }
 
-    // 9. ตารางเรียน & ห้องเรียน (Schedules & Classes)
+    // 9. ตารางเรียน, ตารางสอนครู & ห้องเรียน (Schedules, Teacher Schedules & Classes)
     match /schedules/{docId} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+    match /teacher_schedules/{docId} {
       allow read: if true;
       allow write: if isAuthenticated();
     }

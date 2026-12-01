@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { lookupThaiPostalCode, SPM_AREAS } from "@/lib/thai-geo";
+import { getTeacherInvite } from "@/lib/firestore";
 import type { User as FirebaseUser } from "firebase/auth";
 
 export default function Register() {
@@ -36,8 +37,50 @@ export default function Register() {
   const [selectedGoogleUser, setSelectedGoogleUser] = useState<FirebaseUser | null>(null);
   const [selectingGoogle, setSelectingGoogle] = useState(false);
   const [displayName, setDisplayName] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
+  const [inviteCode, setInviteCode] = useState(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      return (params.get("code") || "").trim().toUpperCase();
+    }
+    return "";
+  });
+  const [inviteSchoolBound, setInviteSchoolBound] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Auto-fill school & area from teacher invite code if bound by Admin
+  useEffect(() => {
+    const clean = inviteCode.trim().toUpperCase();
+    if (!clean.startsWith("TCH-") || clean.length < 10) {
+      setInviteSchoolBound(null);
+      return;
+    }
+    let cancelled = false;
+    getTeacherInvite(clean)
+      .then((inv) => {
+        if (cancelled || !inv || inv.isUsed) return;
+        if (inv.schoolName) {
+          setSchoolName(inv.schoolName);
+          if (inv.affiliation) setAffiliation(inv.affiliation);
+          if (inv.secArea) setSecArea(inv.secArea);
+          if (inv.province) setProvince(inv.province);
+          if (inv.district) setDistrict(inv.district);
+          if (inv.subDistrict) setSubDistrict(inv.subDistrict);
+          if (inv.postalCode) setPostalCode(inv.postalCode);
+          const locParts = [
+            inv.subDistrict ? `ต.${inv.subDistrict}` : "",
+            inv.district ? `อ.${inv.district}` : "",
+            inv.province ? `จ.${inv.province}` : "",
+          ].filter(Boolean).join(" ");
+          setInviteSchoolBound(
+            locParts ? `${inv.schoolName} (${locParts})` : inv.schoolName
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [inviteCode]);
 
   useEffect(() => {
     if (!loading && firebaseUser && profile) {
@@ -196,6 +239,15 @@ export default function Register() {
       return;
     }
 
+    if (!inviteSchoolBound && (!schoolName.trim() || !province.trim() || !district.trim() || !subDistrict.trim())) {
+      toast({
+        variant: "destructive",
+        title: "กรุณาระบุข้อมูลพื้นที่ตั้งโรงเรียนให้ครบถ้วน",
+        description: "ต้องระบุ ชื่อโรงเรียน, จังหวัด, อำเภอ/เขต และตำบล/แขวง ให้ครบ เพื่อแยกสถานศึกษาแต่ละแห่งออกจากกัน",
+      });
+      return;
+    }
+
     setSubmitting(true);
     try {
       const schoolInfo = {
@@ -235,24 +287,21 @@ export default function Register() {
   }
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden flex items-center justify-center p-4 sm:p-6 font-sans py-10">
-      <div className="absolute top-[-15%] right-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] left-[-10%] w-[55%] h-[55%] bg-teal-500/5 rounded-full blur-[120px] pointer-events-none" />
-
-      <div className="w-full max-w-lg relative z-10 animate-fade-in-up">
+    <div className="min-h-[100dvh] w-full bg-background flex items-center justify-center p-4 sm:p-6 font-sans py-10">
+      <div className="w-full max-w-lg animate-fade-in-up">
         <Link
           href="/"
-          className="flex items-center gap-3 justify-center mb-6 group w-fit mx-auto"
+          className="flex items-center gap-2.5 justify-center mb-6 group w-fit mx-auto"
         >
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20 group-hover:scale-105 transition-transform">
-            <i className="fa-solid fa-graduation-cap text-lg" />
+          <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground shadow-xs">
+            <i className="fa-solid fa-graduation-cap text-base" />
           </div>
-          <span className="text-xl font-bold tracking-tight text-foreground">
-            EduConnect<span className="text-primary font-extrabold">360</span>
+          <span className="text-lg font-bold tracking-tight text-foreground">
+            EduConnect<span className="text-primary">360</span>
           </span>
         </Link>
 
-        <div className="glass-panel rounded-3xl p-6 sm:p-8 md:p-9">
+        <div className="rounded-xl bg-card border border-border shadow-sm p-6 sm:p-8">
           <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary w-fit text-xs font-semibold mb-3">
             <i className="fa-solid fa-chalkboard-user" /> สำหรับครูและบุคลากรทางการศึกษา
           </div>
@@ -269,8 +318,17 @@ export default function Register() {
             <div className="p-4 rounded-2xl bg-muted/40 border border-border/80 space-y-3.5">
               <div className="flex items-center gap-2 text-xs font-bold text-foreground pb-1 border-b border-border/40">
                 <i className="fa-solid fa-school-flag text-primary" />
-                <span>ข้อมูลสถานศึกษาและพื้นที่ตั้ง</span>
+                <span>ข้อมูลสถานศึกษาและพื้นที่ตั้ง (จำเป็นต้องตรงกันทั้ง ชื่อโรงเรียน ตำบล อำเภอ จังหวัด)</span>
               </div>
+
+              {inviteSchoolBound && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2">
+                  <i className="fa-solid fa-building-circle-check text-emerald-600 shrink-0" />
+                  <span>
+                    รหัสเชิญผูกกับสถานศึกษา: <strong>{inviteSchoolBound}</strong>
+                  </span>
+                </div>
+              )}
 
               {/* 1. ชื่อโรงเรียน / สถานศึกษา (บนสุดตามคำขอ) */}
               <div>

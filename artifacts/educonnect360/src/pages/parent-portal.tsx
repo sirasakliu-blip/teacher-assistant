@@ -108,12 +108,9 @@ export default function ParentPortal() {
   }
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden font-sans">
-      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[55%] h-[55%] bg-emerald-500/5 rounded-full blur-[120px] pointer-events-none" />
-
+    <div className="min-h-[100dvh] w-full bg-background overflow-x-clip font-sans">
       {/* Navigation */}
-      <nav className="w-full px-6 md:px-10 py-5 flex items-center justify-between relative z-10 glass-panel border-x-0 border-t-0 rounded-none">
+      <nav className="sticky top-0 z-30 w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between nav-frosted">
         <Link href="/" className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20">
             <i className="fa-solid fa-graduation-cap text-lg" />
@@ -205,17 +202,55 @@ export default function ParentPortal() {
 
               {/* Today Attendance Banner */}
               {studentData.todayAttendance ? (
-                <div className="mt-6 flex items-center gap-3 px-4 py-3 rounded-xl bg-emerald-500/10 text-emerald-700">
-                  <i className="fa-solid fa-circle-check text-lg" />
-                  <p className="text-sm font-semibold">
-                    เข้าเรียนเรียบร้อยวันนี้ &middot; บันทึกเวลา{" "}
-                    {new Date(studentData.todayAttendance.checkedInAt).toLocaleTimeString("th-TH", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}{" "}
-                    น.
-                  </p>
-                </div>
+                studentData.todayAttendance.status === "absent" ? (
+                  <div className="mt-6 flex items-center gap-3 px-4 py-3 rounded-xl bg-red-500/10 text-red-700">
+                    <i className="fa-solid fa-circle-xmark text-lg" />
+                    <p className="text-sm font-semibold">
+                      ขาดเรียนวันนี้ &middot; บันทึกเวลา{" "}
+                      {new Date(studentData.todayAttendance.checkedInAt).toLocaleTimeString("th-TH", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      น.
+                    </p>
+                  </div>
+                ) : studentData.todayAttendance.status === "late" ? (
+                  <div className="mt-6 flex items-center gap-3 px-4 py-3 rounded-xl bg-amber-500/10 text-amber-700">
+                    <i className="fa-solid fa-clock text-lg" />
+                    <p className="text-sm font-semibold">
+                      มาสายวันนี้ &middot; บันทึกเวลา{" "}
+                      {new Date(studentData.todayAttendance.checkedInAt).toLocaleTimeString("th-TH", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      น.
+                    </p>
+                  </div>
+                ) : studentData.todayAttendance.status === "excused" ? (
+                  <div className="mt-6 flex items-center gap-3 px-4 py-3 rounded-xl bg-sky-500/10 text-sky-700">
+                    <i className="fa-solid fa-notes-medical text-lg" />
+                    <p className="text-sm font-semibold">
+                      ลาเรียนวันนี้ &middot; บันทึกเวลา{" "}
+                      {new Date(studentData.todayAttendance.checkedInAt).toLocaleTimeString("th-TH", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      น.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-6 flex items-center gap-3 px-4 py-3 rounded-xl bg-emerald-500/10 text-emerald-700">
+                    <i className="fa-solid fa-circle-check text-lg" />
+                    <p className="text-sm font-semibold">
+                      เข้าเรียนเรียบร้อยวันนี้ &middot; บันทึกเวลา{" "}
+                      {new Date(studentData.todayAttendance.checkedInAt).toLocaleTimeString("th-TH", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      น.
+                    </p>
+                  </div>
+                )
               ) : (
                 <div className="mt-6 flex items-center gap-3 px-4 py-3 rounded-xl bg-amber-500/10 text-amber-700">
                   <i className="fa-solid fa-hourglass-half text-lg" />
@@ -439,18 +474,18 @@ export default function ParentPortal() {
             <form onSubmit={handleLinkStudent} className="space-y-4">
               <div>
                 <label className="block text-sm font-semibold text-foreground mb-2">
-                  อีเมลของนักเรียน
+                  รหัสนักเรียน หรือ อีเมลของนักเรียน
                 </label>
                 <input
-                  type="email"
+                  type="text"
                   required
                   value={studentEmailInput}
                   onChange={(e) => setStudentEmailInput(e.target.value)}
-                  placeholder="student@school.ac.th"
+                  placeholder="เช่น 67105 หรือ student@school.ac.th"
                   className="w-full px-4 py-3 rounded-xl bg-background/60 border border-border focus:outline-none focus:ring-2 focus:ring-ring text-foreground text-sm"
                 />
                 <p className="text-xs text-muted-foreground mt-1.5">
-                  ระบุอีเมลที่บุตรหลานใช้สมัครสมาชิกในระบบ EduConnect360
+                  กรอกรหัสนักเรียน (เช่น 67105) หรืออีเมลของบุตรหลานในระบบ EduConnect360
                 </p>
               </div>
               <button
@@ -467,7 +502,12 @@ export default function ParentPortal() {
       {/* Leave Request modal for Parent */}
       {showCreateLeave && profile && studentData?.student && (
         <LeaveRequestModal
-          user={profile}
+          user={{
+            ...profile,
+            schoolId: studentData.student.schoolId || profile.schoolId,
+            schoolName: studentData.student.schoolName || profile.schoolName,
+            gradeLevel: studentData.student.gradeLevel || profile.gradeLevel,
+          }}
           submittedByRole="parent"
           defaultStudentName={studentData.student.displayName}
           defaultStudentId={studentData.student.id}

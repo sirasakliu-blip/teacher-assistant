@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { TeacherNav } from "@/components/teacher-nav";
 import { LeaveDocumentModal } from "@/components/leave-document-modal";
@@ -10,6 +11,7 @@ import {
 import type { LeaveRequest } from "@/types";
 
 export default function TeacherLeaveRequests() {
+  const { profile } = useAuth();
   const { toast } = useToast();
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -19,7 +21,7 @@ export default function TeacherLeaveRequests() {
   async function load() {
     setLoading(true);
     try {
-      const list = await getAllLeaveRequests();
+      const list = await getAllLeaveRequests(profile?.schoolId);
       setLeaves(list);
     } catch (err) {
       toast({
@@ -77,10 +79,7 @@ export default function TeacherLeaveRequests() {
   });
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden font-sans">
-      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[55%] h-[55%] bg-emerald-500/5 rounded-full blur-[120px] pointer-events-none" />
-
+    <div className="min-h-[100dvh] w-full bg-background overflow-x-clip font-sans">
       <TeacherNav />
 
       <main className="relative z-10 max-w-5xl mx-auto px-6 md:px-10 py-10">

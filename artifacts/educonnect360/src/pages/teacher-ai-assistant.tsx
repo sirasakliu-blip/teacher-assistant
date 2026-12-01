@@ -1,71 +1,89 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { TeacherNav } from "@/components/teacher-nav";
+import { SchoolAiAgentsManager } from "@/components/school-ai-agents-manager";
+import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-import { openAgent, copyToClipboard, type AgentKey } from "@/lib/ai-assistant";
+import { getSchoolAiAgents } from "@/lib/firestore";
+import {
+  AI_AGENT_COLOR_STYLES,
+  DEFAULT_SCHOOL_AI_AGENTS,
+  copyToClipboard,
+  openAgent,
+} from "@/lib/ai-assistant";
+import type { SchoolAiAgent } from "@/types";
 
-type AssistantTab = "lesson-plan" | "pa-evaluation" | "general-chat";
+type AssistantTab = "general-chat" | "lesson-plan" | "pa-evaluation";
 
 export default function TeacherAiAssistant() {
+  const { profile } = useAuth();
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState<AssistantTab>("lesson-plan");
+  const [activeTab, setActiveTab] = useState<AssistantTab>("general-chat");
+  const [schoolAgents, setSchoolAgents] = useState<SchoolAiAgent[]>(() =>
+    DEFAULT_SCHOOL_AI_AGENTS.map((a) => ({ ...a })),
+  );
+  const [loadingAgents, setLoadingAgents] = useState(true);
+  const [showAdminEditor, setShowAdminEditor] = useState(false);
 
-  // =========================================================================
-  // STATE: แท็บ 1 - ช่วยคิดแผนการสอน [A]
-  // =========================================================================
+  const isAdmin = profile?.role === "admin";
+
+  useEffect(() => {
+    let mounted = true;
+    setLoadingAgents(true);
+    getSchoolAiAgents(profile?.schoolId)
+      .then((list) => {
+        if (mounted && list.length > 0) {
+          setSchoolAgents(list);
+          setSelectedChatAgent((prev) =>
+            list.some((a) => a.id === prev) ? prev : list[0].id,
+          );
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setLoadingAgents(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [profile?.schoolId]);
+
+  const activeAgents = schoolAgents.filter((a) => a.enabled !== false);
+
   const [planSubject, setPlanSubject] = useState("วิทยาศาสตร์และเทคโนโลยี");
   const [planGrade, setPlanGrade] = useState("มัธยมศึกษาปีที่ 3");
-  const [planTopic, setPlanTopic] = useState("ระบบสุริยะและการโคจรของดาวเคราะห์");
+  const [planTopic, setPlanTopic] = useState("");
   const [planModel, setPlanModel] = useState("Active Learning (การจัดการเรียนรู้เชิงรุก)");
   const [planStandard, setPlanStandard] = useState("");
   const [planErrors, setPlanErrors] = useState<{ subject?: string; grade?: string; topic?: string }>({});
   const [planPromptOutput, setPlanPromptOutput] = useState<string | null>(null);
 
-  // =========================================================================
-  // STATE: แท็บ 2 - จัดการประเมินวิทยฐานะ (ว.PA) [B]
-  // =========================================================================
   const [paCustomPrompt, setPaCustomPrompt] = useState("");
   const [paPromptOutput, setPaPromptOutput] = useState<string | null>(null);
 
-  // =========================================================================
-  // STATE: แท็บ 3 - ปรึกษา AI ทั่วไป [C]
-  // =========================================================================
-  const [selectedChatAgent, setSelectedChatAgent] = useState<AgentKey>("plan");
+  const [selectedChatAgent, setSelectedChatAgent] = useState<string>("academic");
   const [generalPrompt, setGeneralPrompt] = useState("");
   const [generalPromptOutput, setGeneralPromptOutput] = useState<string | null>(null);
 
-  /**
-   * แจ้งเตือน Toast เมื่อคัดลอกสำเร็จ (แสดง 3 วินาที)
-   */
   function notifyCopied() {
     toast({
       title: "คัดลอกคำสั่งแล้ว",
-      description: "นำไปวาง (Ctrl+V) ในหน้าต่างแชต LangMind ที่เปิดขึ้นได้ทันทีครับ",
+      description: "กดวาง (Ctrl+V) ในหน้าต่างแชต AI ที่เปิดขึ้นได้ทันที",
       duration: 3000,
     });
   }
 
-  // =========================================================================
-  // HANDLERS: แท็บ 1 - แผนการสอน [A]
-  // =========================================================================
   async function handleGenerateLessonPlan(e: React.FormEvent) {
     e.preventDefault();
     const errors: { subject?: string; grade?: string; topic?: string } = {};
 
-    if (!planSubject.trim()) {
-      errors.subject = "กรุณากรอกหรือเลือกกลุ่มสาระการเรียนรู้";
-    }
-    if (!planGrade.trim()) {
-      errors.grade = "กรุณากรอกหรือเลือกระดับชั้น";
-    }
-    if (!planTopic.trim()) {
-      errors.topic = "กรุณาระบุหน่วยการเรียนรู้ / เรื่องที่สอน";
-    }
+    if (!planSubject.trim()) errors.subject = "กรุณาเลือกกลุ่มสาระการเรียนรู้";
+    if (!planGrade.trim()) errors.grade = "กรุณาเลือกระดับชั้น";
+    if (!planTopic.trim()) errors.topic = "กรุณาระบุหน่วยการเรียนรู้หรือเรื่องที่สอน";
 
     setPlanErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
-    // 2. สร้างข้อความคำสั่งภาษาไทยตามรูปแบบที่กำหนด
-    const standardText = planStandard.trim() || "ยังไม่ระบุ ให้เลือกตัวชี้วัดที่ตรงจากหลักสูตรแกนกลางฯ";
+    const standardText = planStandard.trim() || "คัดเลือกตัวชี้วัดที่ตรงจากหลักสูตรแกนกลางฯ";
     const promptText = `ช่วยร่างแผนการจัดการเรียนรู้ฉบับสมบูรณ์
 กลุ่มสาระการเรียนรู้: ${planSubject}
 ระดับชั้น: ${planGrade}
@@ -74,29 +92,19 @@ export default function TeacherAiAssistant() {
 มาตรฐาน/ตัวชี้วัด: ${standardText}
 ขอแผนแบบเต็ม มีจุดประสงค์ สาระสำคัญ กิจกรรม สื่อ การวัดประเมินผล และออกเป็นไฟล์ Word`;
 
-    // 3. คัดลอกข้อความลงคลิปบอร์ด
     await copyToClipboard(promptText);
-
-    // 4. เปิด Agent "plan"
-    openAgent("plan", promptText);
-
-    // 5. บันทึกและแสดงผลกล่องการ์ดเขียวอ่อนใต้ปุ่ม
+    await openAgent("academic", promptText, activeAgents);
     setPlanPromptOutput(promptText);
-
-    // 6. แสดง toast
     notifyCopied();
   }
 
-  // =========================================================================
-  // HANDLERS: แท็บ 2 - ว.PA [B]
-  // =========================================================================
   const PA_PRESET_QUESTIONS = [
     "สรุปเกณฑ์การประเมิน ว.PA สำหรับครูชำนาญการ",
-    "ช่วยร่างข้อตกลงในการพัฒนางาน (PA) ประเด็นท้าทาย สำหรับ มัธยมศึกษา/วิชาคณิตศาสตร์",
-    "ตัวชี้วัดของ PA มีอะไรบ้าง ต้องเตรียมหลักฐานอะไร",
-    "งานไหนถูกยกเลิกตามนโยบาย Work Smart แล้วบ้าง",
-    "แนวทางการทำคลิปการสอนตามเกณฑ์ ว9/2564 ไม่ให้ตกเกณฑ์",
-    "การเขียนผลลัพธ์การเรียนรู้ของผู้เรียน (ด้านผลงานและร่องรอยการเรียนรู้)",
+    "ช่วยร่างข้อตกลงในการพัฒนางาน (PA) ประเด็นท้าทาย ระดับมัธยมศึกษา",
+    "ตัวชี้วัดของ PA มีอะไรบ้าง และต้องเตรียมหลักฐานใดประกอบ",
+    "สรุปแนวทางลดภาระงานครูตามนโยบาย Work Smart",
+    "แนวทางการจัดทำคลิปการสอนตามเกณฑ์ ว9/2564",
+    "การเขียนผลลัพธ์การเรียนรู้ของผู้เรียนจากผลงานจริง",
   ];
 
   async function handleSendPaQuestion(questionText: string) {
@@ -104,50 +112,10 @@ export default function TeacherAiAssistant() {
     const promptText = questionText.trim();
 
     await copyToClipboard(promptText);
-    openAgent("pa", promptText);
+    await openAgent("personnel", promptText, activeAgents);
     setPaPromptOutput(promptText);
     notifyCopied();
   }
-
-  // =========================================================================
-  // HANDLERS: แท็บ 3 - ปรึกษา AI ทั่วไป [C]
-  // =========================================================================
-  const GENERAL_AGENTS: Array<{
-    key: AgentKey;
-    name: string;
-    description: string;
-    icon: string;
-    color: string;
-  }> = [
-    {
-      key: "pa",
-      name: "ธุรการและวิทยฐานะครู (ว.PA)",
-      description: "ปรึกษาเกณฑ์ประเมิน PA, เลื่อนวิทยฐานะ, DPA และภาระงานครู",
-      icon: "fa-solid fa-award",
-      color: "text-emerald-700 bg-emerald-50 border-emerald-200",
-    },
-    {
-      key: "docs",
-      name: "เอกสารราชการและใบลา",
-      description: "ร่างหนังสือราชการ บันทึกข้อความ ใบลา คำสั่ง และระเบียบราชการ",
-      icon: "fa-solid fa-file-signature",
-      color: "text-blue-700 bg-blue-50 border-blue-200",
-    },
-    {
-      key: "read",
-      name: "อ่านและสรุปหนังสือ",
-      description: "สรุปสาระสำคัญจากเอกสารยาว บทความวิชาการ และคู่มือการสอน",
-      icon: "fa-solid fa-book-open",
-      color: "text-amber-700 bg-amber-50 border-amber-200",
-    },
-    {
-      key: "plan",
-      name: "แผนการจัดการเรียนรู้",
-      description: "ร่างและตรวจแผนการจัดการเรียนรู้ อ้างอิงตัวชี้วัดหลักสูตรแกนกลางฯ ครบ 8 กลุ่มสาระ ออกไฟล์ Word ได้",
-      icon: "fa-solid fa-book-bookmark",
-      color: "text-emerald-700 bg-emerald-50 border-emerald-200",
-    },
-  ];
 
   async function handleSendGeneralQuestion(e: React.FormEvent) {
     e.preventDefault();
@@ -155,95 +123,254 @@ export default function TeacherAiAssistant() {
 
     const promptText = generalPrompt.trim();
     await copyToClipboard(promptText);
-    openAgent(selectedChatAgent, promptText);
+    await openAgent(selectedChatAgent, promptText, activeAgents);
     setGeneralPromptOutput(promptText);
     notifyCopied();
   }
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden font-sans pb-16">
-      {/* Background Glows (คงโทนสีเขียวเดิม #1e7a4f) */}
-      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-[#1e7a4f]/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[55%] h-[55%] bg-emerald-500/5 rounded-full blur-[120px] pointer-events-none" />
-
+    <div className="min-h-[100dvh] w-full bg-background font-sans pb-16">
       <TeacherNav />
 
-      <main className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 md:px-10 py-8">
-        {/* Header (คงฟอนต์ สไตล์ และการ์ดมุมโค้งเดิม) */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-6 animate-fade-in-up">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground">ผู้ช่วยสอน AI สำหรับคุณครู</h1>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#1e7a4f]/15 text-[#1e7a4f] border border-[#1e7a4f]/25">
-                LangMind Powered
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-muted-foreground">
-              เชื่อมต่อ AI Agent ช่วยคุณครูคิดแผนการสอน จัดการวิทยฐานะ ว.PA และร่างเอกสารราชการ
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              ผู้ช่วยสอน AI ประจำฝ่ายบริหารงาน
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              เลือกปรึกษา AI แยกตามโครงสร้างบริหารงานสถานศึกษา
+              {profile?.schoolName ? ` • ${profile.schoolName}` : ""}
             </p>
           </div>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowAdminEditor((prev) => !prev)}
+              className={`h-10 px-4 rounded-lg text-xs font-semibold transition-colors duration-150 flex items-center gap-2 cursor-pointer shrink-0 ${
+                showAdminEditor
+                  ? "bg-foreground text-background"
+                  : "bg-card border border-border text-foreground hover:bg-muted"
+              }`}
+            >
+              <i className={`fa-solid ${showAdminEditor ? "fa-xmark" : "fa-sliders"} text-xs`} />
+              <span>{showAdminEditor ? "ปิดการตั้งค่าฝ่าย AI" : "แก้ไข / เพิ่มฝ่ายงาน AI"}</span>
+            </button>
+          )}
         </div>
 
-        {/* Tab Navigation (คงแถบเมนูและแท็บทั้ง 3 เดิม) */}
-        <div className="flex border-b border-border bg-card/60 backdrop-blur-md rounded-t-2xl p-1.5 gap-1 mb-6">
-          <button
-            onClick={() => setActiveTab("lesson-plan")}
-            className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-              activeTab === "lesson-plan"
-                ? "bg-[#1e7a4f] text-white shadow-sm shadow-[#1e7a4f]/25"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-            }`}
-          >
-            <i className="fa-solid fa-book-open-reader" />
-            <span>ช่วยคิดแผนการสอน</span>
-          </button>
+        {/* Inline School Admin Self-Service Editor */}
+        {isAdmin && showAdminEditor && (
+          <SchoolAiAgentsManager
+            onSaved={(updated) => {
+              setSchoolAgents(updated);
+              if (updated.length > 0 && !updated.some((a) => a.id === selectedChatAgent)) {
+                setSelectedChatAgent(updated[0].id);
+              }
+            }}
+          />
+        )}
 
+        {/* Segmented Tab Bar */}
+        <div
+          role="tablist"
+          aria-label="หมวดหมู่ผู้ช่วย AI"
+          className="flex overflow-x-auto p-1 rounded-lg bg-muted border border-border gap-1"
+        >
           <button
-            onClick={() => setActiveTab("pa-evaluation")}
-            className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-              activeTab === "pa-evaluation"
-                ? "bg-[#1e7a4f] text-white shadow-sm shadow-[#1e7a4f]/25"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-            }`}
-          >
-            <i className="fa-solid fa-award" />
-            <span>จัดการประเมินวิทยฐานะ (ว.PA)</span>
-          </button>
-
-          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "general-chat"}
             onClick={() => setActiveTab("general-chat")}
-            className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            className={`flex-1 min-w-fit h-10 px-4 rounded-md text-xs sm:text-sm font-semibold transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer ${
               activeTab === "general-chat"
-                ? "bg-[#1e7a4f] text-white shadow-sm shadow-[#1e7a4f]/25"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                ? "bg-card text-foreground shadow-2xs"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <i className="fa-solid fa-comments" />
-            <span>ปรึกษา AI ทั่วไป</span>
+            <i className="fa-solid fa-sitemap text-xs" />
+            <span>AI ประจำฝ่ายบริหารงาน ({activeAgents.length})</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "lesson-plan"}
+            onClick={() => setActiveTab("lesson-plan")}
+            className={`flex-1 min-w-fit h-10 px-4 rounded-md text-xs sm:text-sm font-semibold transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer ${
+              activeTab === "lesson-plan"
+                ? "bg-card text-foreground shadow-2xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <i className="fa-solid fa-book-open-reader text-xs" />
+            <span>ร่างแผนการจัดการเรียนรู้</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "pa-evaluation"}
+            onClick={() => setActiveTab("pa-evaluation")}
+            className={`flex-1 min-w-fit h-10 px-4 rounded-md text-xs sm:text-sm font-semibold transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer ${
+              activeTab === "pa-evaluation"
+                ? "bg-card text-foreground shadow-2xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <i className="fa-solid fa-user-tie text-xs" />
+            <span>วิทยฐานะ ว.PA</span>
           </button>
         </div>
 
         {/* =================================================================== */}
-        {/* TAB [A]: ช่วยคิดแผนการสอน                                             */}
+        {/* TAB 1: AI ประจำฝ่ายบริหารงาน                                        */}
+        {/* =================================================================== */}
+        {activeTab === "general-chat" && (
+          <div className="space-y-6">
+            {loadingAgents ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" aria-busy="true">
+                {[1, 2, 3, 4].map((n) => (
+                  <div key={n} className="bg-card rounded-xl p-6 border border-border space-y-4 animate-pulse">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-lg bg-muted" />
+                      <div className="h-4 w-44 rounded bg-muted" />
+                    </div>
+                    <div className="h-3 w-full rounded bg-muted" />
+                    <div className="h-9 w-full rounded-lg bg-muted" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {activeAgents.map((agent) => {
+                  const colorStyle =
+                    AI_AGENT_COLOR_STYLES[agent.color] || AI_AGENT_COLOR_STYLES.emerald;
+                  return (
+                    <div
+                      key={agent.id}
+                      className="bg-card rounded-xl p-6 border border-border hover:border-primary/40 transition-colors duration-150 flex flex-col justify-between gap-5 shadow-2xs"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-10 h-10 rounded-lg flex items-center justify-center text-base border shrink-0 ${colorStyle.iconBox}`}
+                          >
+                            <i className={agent.icon || "fa-solid fa-sitemap"} />
+                          </div>
+                          <h2 className="font-bold text-foreground text-base leading-snug">
+                            {agent.name}
+                          </h2>
+                        </div>
+                        <p className="text-sm text-muted-foreground leading-relaxed">
+                          {agent.description}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openAgent(agent.url, undefined, activeAgents)}
+                        className="w-full h-10 px-4 rounded-lg border border-border bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary text-foreground font-semibold text-xs transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <span>เปิดหน้าต่างปรึกษา {agent.name}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Direct Prompt Composer */}
+            <div className="bg-card rounded-xl border border-border p-6 shadow-2xs">
+              <div className="mb-4 pb-3 border-b border-border">
+                <h3 className="font-bold text-foreground text-sm sm:text-base">
+                  ส่งคำสั่งตรงไปยังฝ่ายบริหารงาน
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  ระบบจะคัดลอกข้อความลงคลิปบอร์ดและเปิดหน้าต่างแชตของฝ่ายที่เลือกให้อัตโนมัติ
+                </p>
+              </div>
+
+              <form onSubmit={handleSendGeneralQuestion} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="sm:col-span-1">
+                    <label htmlFor="ai-dept-select" className="block text-xs font-semibold text-foreground mb-1.5">
+                      ฝ่ายบริหารงานปลายทาง
+                    </label>
+                    <select
+                      id="ai-dept-select"
+                      value={selectedChatAgent}
+                      onChange={(e) => setSelectedChatAgent(e.target.value)}
+                      className="w-full h-10 px-3.5 rounded-lg bg-background border border-input text-foreground text-sm"
+                    >
+                      {activeAgents.map((agent) => (
+                        <option key={agent.id} value={agent.id}>
+                          {agent.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label htmlFor="ai-general-prompt" className="block text-xs font-semibold text-foreground mb-1.5">
+                      ประเด็นที่ต้องการปรึกษาหรือให้ร่างเอกสาร
+                    </label>
+                    <input
+                      id="ai-general-prompt"
+                      type="text"
+                      value={generalPrompt}
+                      onChange={(e) => setGeneralPrompt(e.target.value)}
+                      placeholder="ระบุเรื่องที่ต้องการ เช่น ร่างบันทึกข้อความขออนุมัติใช้งบประมาณโครงการ..."
+                      className="w-full h-10 px-3.5 rounded-lg bg-background border border-input text-foreground text-sm placeholder:text-muted-foreground"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={!generalPrompt.trim()}
+                  className="h-10 px-5 rounded-lg bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors duration-150 shadow-2xs disabled:opacity-50 cursor-pointer inline-flex items-center gap-2"
+                >
+                  <span>คัดลอกคำสั่งและเปิดแชต</span>
+                </button>
+              </form>
+            </div>
+
+            {generalPromptOutput && (
+              <PromptCopiedCard
+                output={generalPromptOutput}
+                onCopy={() => {
+                  copyToClipboard(generalPromptOutput);
+                  notifyCopied();
+                }}
+                onReopen={() => openAgent(selectedChatAgent, generalPromptOutput, activeAgents)}
+              />
+            )}
+          </div>
+        )}
+
+        {/* =================================================================== */}
+        {/* TAB 2: ร่างแผนการจัดการเรียนรู้ (ฝ่ายบริหารงานวิชาการ)                 */}
         {/* =================================================================== */}
         {activeTab === "lesson-plan" && (
-          <div className="space-y-6 animate-fade-in-up">
-            <div className="glass-panel rounded-3xl p-6 sm:p-8">
-              <div className="flex items-center gap-2.5 mb-4 pb-2 border-b border-border/40">
-                <div className="w-8 h-8 rounded-lg bg-[#1e7a4f]/10 text-[#1e7a4f] flex items-center justify-center text-sm">
-                  <i className="fa-solid fa-wand-magic-sparkles" />
-                </div>
-                <div>
-                  <h2 className="font-bold text-foreground text-sm sm:text-base">ตั้งค่าแผนการจัดการเรียนรู้</h2>
-                  <p className="text-xs text-muted-foreground">กำหนดเป้าหมายการสอนเพื่อให้ AI ร่างแผนการจัดการเรียนรู้ฉบับสมบูรณ์</p>
-                </div>
+          <div className="space-y-6">
+            <div className="bg-card rounded-xl border border-border p-6 shadow-2xs">
+              <div className="mb-5 pb-3 border-b border-border">
+                <h2 className="font-bold text-foreground text-base">
+                  ร่างแผนการจัดการเรียนรู้ (เชื่อม AI ฝ่ายบริหารงานวิชาการ)
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  ระบุข้อมูลรายวิชาเพื่อสร้างคำสั่งร่างแผนการสอนครบองค์ประกอบพร้อมออกไฟล์เอกสาร
+                </p>
               </div>
 
               <form onSubmit={handleGenerateLessonPlan} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-foreground mb-1.5">
-                      กลุ่มสาระการเรียนรู้ <span className="text-rose-500">*</span>
+                      กลุ่มสาระการเรียนรู้ <span className="text-destructive">*</span>
                     </label>
                     <select
                       value={planSubject}
@@ -251,11 +378,11 @@ export default function TeacherAiAssistant() {
                         setPlanSubject(e.target.value);
                         setPlanErrors((prev) => ({ ...prev, subject: undefined }));
                       }}
-                      className={`w-full px-3.5 py-2.5 rounded-xl bg-background/80 border text-foreground text-sm ${
-                        planErrors.subject ? "border-rose-500 ring-1 ring-rose-500" : "border-border"
+                      className={`w-full h-10 px-3.5 rounded-lg bg-background border text-foreground text-sm ${
+                        planErrors.subject ? "border-destructive" : "border-input"
                       }`}
                     >
-                      <option value="">-- กรุณาเลือกกลุ่มสาระ --</option>
+                      <option value="">-- เลือกกลุ่มสาระการเรียนรู้ --</option>
                       <option value="วิทยาศาสตร์และเทคโนโลยี">วิทยาศาสตร์และเทคโนโลยี</option>
                       <option value="คณิตศาสตร์">คณิตศาสตร์</option>
                       <option value="ภาษาไทย">ภาษาไทย</option>
@@ -266,13 +393,13 @@ export default function TeacherAiAssistant() {
                       <option value="การงานอาชีพ">การงานอาชีพ</option>
                     </select>
                     {planErrors.subject && (
-                      <p className="text-xs text-rose-500 mt-1 font-medium">{planErrors.subject}</p>
+                      <p className="text-xs text-destructive mt-1 font-medium">{planErrors.subject}</p>
                     )}
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-foreground mb-1.5">
-                      ระดับชั้น <span className="text-rose-500">*</span>
+                      ระดับชั้น <span className="text-destructive">*</span>
                     </label>
                     <select
                       value={planGrade}
@@ -280,12 +407,12 @@ export default function TeacherAiAssistant() {
                         setPlanGrade(e.target.value);
                         setPlanErrors((prev) => ({ ...prev, grade: undefined }));
                       }}
-                      className={`w-full px-3.5 py-2.5 rounded-xl bg-background/80 border text-foreground text-sm ${
-                        planErrors.grade ? "border-rose-500 ring-1 ring-rose-500" : "border-border"
+                      className={`w-full h-10 px-3.5 rounded-lg bg-background border text-foreground text-sm ${
+                        planErrors.grade ? "border-destructive" : "border-input"
                       }`}
                     >
-                      <option value="">-- กรุณาเลือกระดับชั้น --</option>
-                      <option value="ประถมศึกษาปีที่ 1 - 3 (ปฐมวัย/ประถมต้น)">ประถมศึกษาปีที่ 1 - 3 (ปฐมวัย/ประถมต้น)</option>
+                      <option value="">-- เลือกระดับชั้น --</option>
+                      <option value="ประถมศึกษาปีที่ 1 - 3 (ประถมต้น)">ประถมศึกษาปีที่ 1 - 3 (ประถมต้น)</option>
                       <option value="ประถมศึกษาปีที่ 4 - 6 (ประถมปลาย)">ประถมศึกษาปีที่ 4 - 6 (ประถมปลาย)</option>
                       <option value="มัธยมศึกษาปีที่ 1">มัธยมศึกษาปีที่ 1</option>
                       <option value="มัธยมศึกษาปีที่ 2">มัธยมศึกษาปีที่ 2</option>
@@ -295,7 +422,7 @@ export default function TeacherAiAssistant() {
                       <option value="มัธยมศึกษาปีที่ 6">มัธยมศึกษาปีที่ 6</option>
                     </select>
                     {planErrors.grade && (
-                      <p className="text-xs text-rose-500 mt-1 font-medium">{planErrors.grade}</p>
+                      <p className="text-xs text-destructive mt-1 font-medium">{planErrors.grade}</p>
                     )}
                   </div>
                 </div>
@@ -303,7 +430,7 @@ export default function TeacherAiAssistant() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-foreground mb-1.5">
-                      หน่วยการเรียนรู้ / เรื่องที่สอน <span className="text-rose-500">*</span>
+                      หน่วยการเรียนรู้ / เรื่องที่สอน <span className="text-destructive">*</span>
                     </label>
                     <input
                       type="text"
@@ -312,349 +439,189 @@ export default function TeacherAiAssistant() {
                         setPlanTopic(e.target.value);
                         setPlanErrors((prev) => ({ ...prev, topic: undefined }));
                       }}
-                      placeholder="เช่น ระบบสุริยะ, การบวกเศษส่วน, การเขียนจดหมาย..."
-                      className={`w-full px-3.5 py-2.5 rounded-xl bg-background/80 border text-foreground text-sm ${
-                        planErrors.topic ? "border-rose-500 ring-1 ring-rose-500" : "border-border"
+                      placeholder="ระบุหัวข้อเรื่องที่ต้องการสอน"
+                      className={`w-full h-10 px-3.5 rounded-lg bg-background border text-foreground text-sm placeholder:text-muted-foreground ${
+                        planErrors.topic ? "border-destructive" : "border-input"
                       }`}
                     />
                     {planErrors.topic && (
-                      <p className="text-xs text-rose-500 mt-1 font-medium">{planErrors.topic}</p>
+                      <p className="text-xs text-destructive mt-1 font-medium">{planErrors.topic}</p>
                     )}
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-foreground mb-1.5">รูปแบบการจัดการเรียนรู้</label>
+                    <label className="block text-xs font-semibold text-foreground mb-1.5">
+                      รูปแบบการจัดการเรียนรู้
+                    </label>
                     <select
                       value={planModel}
                       onChange={(e) => setPlanModel(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-background/80 border border-border text-foreground text-sm"
+                      className="w-full h-10 px-3.5 rounded-lg bg-background border border-input text-foreground text-sm"
                     >
                       <option value="Active Learning (การจัดการเรียนรู้เชิงรุก)">Active Learning (การจัดการเรียนรู้เชิงรุก)</option>
-                      <option value="5E Instructional Model (กระบวนการสืบเสาะหาความรู้ 5 ขั้น)">5E Instructional Model (กระบวนการสืบเสาะหาความรู้ 5 ขั้น)</option>
-                      <option value="Problem-Based Learning (PBL - ใช้ปัญหาเป็นฐาน)">Problem-Based Learning (PBL - ใช้ปัญหาเป็นฐาน)</option>
+                      <option value="5E Instructional Model (กระบวนการสืบเสาะหาความรู้ 5 ขั้น)">5E Instructional Model (สืบเสาะหาความรู้ 5 ขั้น)</option>
+                      <option value="Problem-Based Learning (PBL - ใช้ปัญหาเป็นฐาน)">Problem-Based Learning (ใช้ปัญหาเป็นฐาน)</option>
                       <option value="Game-Based Learning (การเรียนรู้โดยใช้เกม)">Game-Based Learning (การเรียนรู้โดยใช้เกม)</option>
-                      <option value="CIPPA Model (กระบวนการเรียนรู้เน้นผู้เรียนเป็นสำคัญ)">CIPPA Model (กระบวนการเรียนรู้เน้นผู้เรียนเป็นสำคัญ)</option>
+                      <option value="CIPPA Model (เน้นผู้เรียนเป็นสำคัญ)">CIPPA Model (เน้นผู้เรียนเป็นสำคัญ)</option>
                     </select>
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    มาตรฐานการเรียนรู้ / ตัวชี้วัด (ระบุหรือไม่ระบุก็ได้)
+                    มาตรฐานการเรียนรู้ / ตัวชี้วัด (ไม่บังคับ)
                   </label>
                   <input
                     type="text"
                     value={planStandard}
                     onChange={(e) => setPlanStandard(e.target.value)}
-                    placeholder="เช่น ว 3.1 ม.3/1 หรือ ท 1.1 ป.4/2 (หากเว้นว่าง ระบบจะให้ AI คัดเลือกให้ตรงหลักสูตร)"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-background/80 border border-border text-foreground text-sm"
+                    placeholder="ระบุรหัสตัวชี้วัด หรือเว้นว่างเพื่อให้ AI จับคู่ตามหลักสูตร"
+                    className="w-full h-10 px-3.5 rounded-lg bg-background border border-input text-foreground text-sm placeholder:text-muted-foreground"
                   />
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-[#1e7a4f] text-white font-semibold text-sm hover:bg-[#17633f] transition shadow-md shadow-[#1e7a4f]/25 cursor-pointer flex items-center justify-center gap-2"
+                  className="h-10 px-6 rounded-lg bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors duration-150 shadow-2xs cursor-pointer inline-flex items-center gap-2"
                 >
-                  <i className="fa-solid fa-wand-magic-sparkles text-sm" /> สร้างแผนการสอนฉบับสมบูรณ์
+                  <span>สร้างคำสั่งแผนการสอนและเปิดแชต</span>
                 </button>
               </form>
             </div>
 
-            {/* กล่องผลลัพธ์ใต้ปุ่ม (การ์ดสีเขียวอ่อน พร้อมข้อความแนะนำ Ctrl+V, กล่องข้อความ และปุ่มคัดลอก/เปิดซ้ำ) */}
             {planPromptOutput && (
-              <div className="bg-[#f0fdf4] border border-[#bbf7d0] dark:bg-emerald-950/20 dark:border-emerald-500/30 rounded-3xl p-6 sm:p-7 space-y-4 animate-fade-in-up shadow-sm">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 font-bold text-sm">
-                    <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs shrink-0">
-                      <i className="fa-solid fa-check" />
-                    </span>
-                    <span>✅ คัดลอกคำสั่งแล้ว — กด Ctrl+V ในช่องแชต แล้วกด Enter</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        copyToClipboard(planPromptOutput);
-                        notifyCopied();
-                      }}
-                      className="px-3.5 py-1.5 rounded-xl border border-[#1e7a4f] text-[#1e7a4f] dark:text-emerald-400 dark:border-emerald-500 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-[#1e7a4f]/10 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <i className="fa-solid fa-copy" /> คัดลอกอีกครั้ง
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openAgent("plan", planPromptOutput)}
-                      className="px-3.5 py-1.5 rounded-xl bg-[#1e7a4f] text-white text-xs font-semibold hover:bg-[#17633f] transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <i className="fa-solid fa-arrow-up-right-from-square" /> เปิดหน้าต่างแชตอีกครั้ง
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-emerald-900 dark:text-emerald-300 mb-1.5">
-                    ข้อความคำสั่งที่สร้างขึ้น (สามารถดูหรือแก้ไขเพิ่มเติมได้):
-                  </label>
-                  <textarea
-                    readOnly
-                    rows={6}
-                    value={planPromptOutput}
-                    className="w-full p-4 rounded-2xl bg-white dark:bg-slate-900/90 border border-emerald-200 dark:border-emerald-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-sans leading-relaxed focus:outline-none resize-y"
-                  />
-                </div>
-              </div>
+              <PromptCopiedCard
+                output={planPromptOutput}
+                rows={6}
+                onCopy={() => {
+                  copyToClipboard(planPromptOutput);
+                  notifyCopied();
+                }}
+                onReopen={() => openAgent("academic", planPromptOutput, activeAgents)}
+              />
             )}
           </div>
         )}
 
         {/* =================================================================== */}
-        {/* TAB [B]: จัดการประเมินวิทยฐานะ (ว.PA)                                */}
+        {/* TAB 3: ประเมินวิทยฐานะ ว.PA (ฝ่ายบริหารงานบุคคล)                      */}
         {/* =================================================================== */}
         {activeTab === "pa-evaluation" && (
-          <div className="space-y-6 animate-fade-in-up">
-            <div className="glass-panel rounded-3xl p-6 sm:p-8">
-              <div className="flex items-center gap-2.5 mb-4 pb-2 border-b border-border/40">
-                <div className="w-8 h-8 rounded-lg bg-[#1e7a4f]/10 text-[#1e7a4f] flex items-center justify-center text-sm">
-                  <i className="fa-solid fa-award" />
-                </div>
-                <div>
-                  <h2 className="font-bold text-foreground text-sm sm:text-base">ระบบผู้ช่วยประเมินวิทยฐานะและธุรการ (ว.PA)</h2>
-                  <p className="text-xs text-muted-foreground">
-                    เชื่อมต่อ AI Agent เฉพาะทางสำหรับเกณฑ์ ก.ค.ศ., ข้อตกลง PA, ประเด็นท้าทาย และระบบ DPA
-                  </p>
-                </div>
+          <div className="space-y-6">
+            <div className="bg-card rounded-xl border border-border p-6 shadow-2xs space-y-5">
+              <div className="pb-3 border-b border-border">
+                <h2 className="font-bold text-foreground text-base">
+                  ปรึกษาเกณฑ์ประเมินวิทยฐานะ ว.PA (เชื่อม AI ฝ่ายบริหารงานบุคคล)
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  เลือกหัวข้อที่พบบ่อยหรือพิมพ์คำถามเฉพาะทางเกี่ยวกับเกณฑ์ ก.ค.ศ., ข้อตกลง PA และระบบ DPA
+                </p>
               </div>
 
-              {/* การ์ดคำถามสำเร็จรูป 6 ปุ่ม */}
-              <div className="space-y-3 mb-6">
-                <label className="block text-xs font-bold text-foreground flex items-center gap-1.5">
-                  <i className="fa-solid fa-bolt text-amber-500" />
-                  <span>เลือกคำถามสำเร็จรูปยอดนิยม (คลิกแล้วเปิด AI ทันที):</span>
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {PA_PRESET_QUESTIONS.map((question, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => handleSendPaQuestion(question)}
-                      className="text-left p-3.5 rounded-2xl border border-border bg-card/80 hover:border-[#1e7a4f] hover:bg-[#1e7a4f]/5 text-xs sm:text-sm font-medium text-foreground transition-all flex items-start gap-2.5 cursor-pointer shadow-xs group"
-                    >
-                      <span className="w-6 h-6 rounded-lg bg-emerald-100 text-[#1e7a4f] dark:bg-emerald-950 dark:text-emerald-400 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 group-hover:bg-[#1e7a4f] group-hover:text-white transition">
-                        {idx + 1}
-                      </span>
-                      <span className="flex-1 leading-snug">{question}</span>
-                      <i className="fa-solid fa-arrow-up-right-from-square text-xs text-muted-foreground group-hover:text-[#1e7a4f] transition shrink-0 mt-1" />
-                    </button>
-                  ))}
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {PA_PRESET_QUESTIONS.map((question, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleSendPaQuestion(question)}
+                    className="text-left p-4 rounded-lg border border-border bg-background hover:border-primary/50 hover:bg-muted/50 text-sm font-medium text-foreground transition-colors duration-150 flex items-start justify-between gap-3 cursor-pointer"
+                  >
+                    <span className="leading-snug">{question}</span>
+                    <i className="fa-solid fa-chevron-right text-xs text-muted-foreground mt-1 shrink-0" />
+                  </button>
+                ))}
               </div>
 
-              {/* ช่องพิมพ์คำถามเอง */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   handleSendPaQuestion(paCustomPrompt);
                 }}
-                className="space-y-3 pt-4 border-t border-border/60"
+                className="pt-4 border-t border-border space-y-2"
               >
-                <label className="block text-xs font-bold text-foreground">
-                  หรือพิมพ์ประเด็นคำถาม ว.PA ที่ต้องการปรึกษาด้วยตนเอง:
+                <label htmlFor="pa-custom-input" className="block text-xs font-semibold text-foreground">
+                  พิมพ์คำถาม ว.PA เพิ่มเติม
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2.5">
                   <input
+                    id="pa-custom-input"
                     type="text"
                     value={paCustomPrompt}
                     onChange={(e) => setPaCustomPrompt(e.target.value)}
-                    placeholder="เช่น ช่วยร่างประเด็นท้าทายวิชาภาษาไทย ม.1 เรื่องการอ่านจับใจความสำคัญ..."
-                    className="flex-1 px-4 py-2.5 rounded-xl bg-background/80 border border-border text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-[#1e7a4f]"
+                    placeholder="ระบุประเด็นท้าทายหรือคำถามเกี่ยวกับวิทยฐานะ..."
+                    className="flex-1 h-10 px-3.5 rounded-lg bg-background border border-input text-foreground text-sm placeholder:text-muted-foreground"
                   />
                   <button
                     type="submit"
                     disabled={!paCustomPrompt.trim()}
-                    className="px-6 py-2.5 rounded-xl bg-[#1e7a4f] text-white font-semibold text-sm hover:bg-[#17633f] transition shadow-md shadow-[#1e7a4f]/25 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+                    className="h-10 px-5 rounded-lg bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors duration-150 shadow-2xs disabled:opacity-50 cursor-pointer shrink-0"
                   >
-                    <i className="fa-solid fa-paper-plane text-xs" />
-                    <span>ถาม AI</span>
+                    ส่งคำถาม
                   </button>
                 </div>
               </form>
             </div>
 
-            {/* กล่องผลลัพธ์คำถามที่คัดลอกแล้ว */}
             {paPromptOutput && (
-              <div className="bg-[#f0fdf4] border border-[#bbf7d0] dark:bg-emerald-950/20 dark:border-emerald-500/30 rounded-3xl p-6 sm:p-7 space-y-4 animate-fade-in-up shadow-sm">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 font-bold text-sm">
-                    <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs shrink-0">
-                      <i className="fa-solid fa-check" />
-                    </span>
-                    <span>✅ คัดลอกคำสั่งแล้ว — กด Ctrl+V ในช่องแชต แล้วกด Enter</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        copyToClipboard(paPromptOutput);
-                        notifyCopied();
-                      }}
-                      className="px-3.5 py-1.5 rounded-xl border border-[#1e7a4f] text-[#1e7a4f] dark:text-emerald-400 dark:border-emerald-500 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-[#1e7a4f]/10 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <i className="fa-solid fa-copy" /> คัดลอกอีกครั้ง
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openAgent("pa", paPromptOutput)}
-                      className="px-3.5 py-1.5 rounded-xl bg-[#1e7a4f] text-white text-xs font-semibold hover:bg-[#17633f] transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <i className="fa-solid fa-arrow-up-right-from-square" /> เปิดหน้าต่างแชตอีกครั้ง
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <textarea
-                    readOnly
-                    rows={3}
-                    value={paPromptOutput}
-                    className="w-full p-4 rounded-2xl bg-white dark:bg-slate-900/90 border border-emerald-200 dark:border-emerald-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-sans leading-relaxed focus:outline-none resize-y"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* =================================================================== */}
-        {/* TAB [C]: ปรึกษา AI ทั่วไป (การ์ด 4 ใบ + กล่องคำถามเลือก Agent)            */}
-        {/* =================================================================== */}
-        {activeTab === "general-chat" && (
-          <div className="space-y-6 animate-fade-in-up">
-            {/* ตารางการ์ด 4 ใบสำหรับ Agent ทั้ง 4 ด้าน (pa, docs, read, plan) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {GENERAL_AGENTS.map((agent) => (
-                <div
-                  key={agent.key}
-                  className="bg-card rounded-3xl p-5 border border-border hover:border-[#1e7a4f] hover:shadow-md transition-all flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-3">
-                      <div className={`w-10 h-10 rounded-2xl flex items-center justify-center text-lg border ${agent.color}`}>
-                        <i className={agent.icon} />
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-foreground text-sm sm:text-base leading-tight">{agent.name}</h3>
-                        <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-mono">
-                          AGENT: {agent.key.toUpperCase()}
-                        </span>
-                      </div>
-                    </div>
-                    <p className="text-xs text-muted-foreground leading-relaxed pl-1">{agent.description}</p>
-                  </div>
-
-                  <div className="pt-2 border-t border-border/50">
-                    <button
-                      type="button"
-                      onClick={() => openAgent(agent.key)}
-                      className="w-full py-2 px-3 rounded-xl border border-[#1e7a4f] text-[#1e7a4f] hover:bg-[#1e7a4f] hover:text-white font-semibold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-                    >
-                      <i className="fa-solid fa-arrow-up-right-from-square text-xs" />
-                      <span>เปิดแชต</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* ช่องพิมพ์คำถามเองพร้อม Dropdown เลือก Agent (plan, pa, docs, read) */}
-            <div className="glass-panel rounded-3xl p-6 sm:p-7">
-              <div className="flex items-center gap-2.5 mb-4 pb-2 border-b border-border/40">
-                <i className="fa-solid fa-comments text-[#1e7a4f] text-base" />
-                <h3 className="font-bold text-foreground text-sm sm:text-base">พิมพ์คำถามตรงไปยัง AI Agent</h3>
-              </div>
-
-              <form onSubmit={handleSendGeneralQuestion} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-1">
-                    <label className="block text-xs font-semibold text-foreground mb-1.5">เลือก Agent ผู้ช่วย</label>
-                    <select
-                      value={selectedChatAgent}
-                      onChange={(e) => setSelectedChatAgent(e.target.value as AgentKey)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-background/80 border border-border text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-[#1e7a4f]"
-                    >
-                      <option value="plan">แผนการสอน (plan)</option>
-                      <option value="pa">ธุรการและวิทยฐานะครู (pa)</option>
-                      <option value="docs">เอกสารราชการ/ใบลา (docs)</option>
-                      <option value="read">อ่านและสรุปหนังสือ (read)</option>
-                    </select>
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-foreground mb-1.5">คำถามหรือข้อความที่ต้องการปรึกษา</label>
-                    <input
-                      type="text"
-                      value={generalPrompt}
-                      onChange={(e) => setGeneralPrompt(e.target.value)}
-                      placeholder="เช่น ช่วยร่างบันทึกข้อความขออนุมัติจัดโครงการทัศนศึกษา..."
-                      className="w-full px-4 py-2.5 rounded-xl bg-background/80 border border-border text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-[#1e7a4f]"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={!generalPrompt.trim()}
-                  className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#1e7a4f] text-white font-semibold text-sm hover:bg-[#17633f] transition shadow-md shadow-[#1e7a4f]/25 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <i className="fa-solid fa-paper-plane text-xs" />
-                  <span>ส่งคำถาม &amp; เปิดแชต</span>
-                </button>
-              </form>
-            </div>
-
-            {/* กล่องผลลัพธ์การคัดลอกของแท็บทั่วไป */}
-            {generalPromptOutput && (
-              <div className="bg-[#f0fdf4] border border-[#bbf7d0] dark:bg-emerald-950/20 dark:border-emerald-500/30 rounded-3xl p-6 sm:p-7 space-y-4 animate-fade-in-up shadow-sm">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 text-emerald-800 dark:text-emerald-300 font-bold text-sm">
-                    <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs shrink-0">
-                      <i className="fa-solid fa-check" />
-                    </span>
-                    <span>✅ คัดลอกคำสั่งแล้ว — กด Ctrl+V ในช่องแชต แล้วกด Enter</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        copyToClipboard(generalPromptOutput);
-                        notifyCopied();
-                      }}
-                      className="px-3.5 py-1.5 rounded-xl border border-[#1e7a4f] text-[#1e7a4f] dark:text-emerald-400 dark:border-emerald-500 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-[#1e7a4f]/10 transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <i className="fa-solid fa-copy" /> คัดลอกอีกครั้ง
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openAgent(selectedChatAgent, generalPromptOutput)}
-                      className="px-3.5 py-1.5 rounded-xl bg-[#1e7a4f] text-white text-xs font-semibold hover:bg-[#17633f] transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <i className="fa-solid fa-arrow-up-right-from-square" /> เปิดหน้าต่างแชตอีกครั้ง
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <textarea
-                    readOnly
-                    rows={3}
-                    value={generalPromptOutput}
-                    className="w-full p-4 rounded-2xl bg-white dark:bg-slate-900/90 border border-emerald-200 dark:border-emerald-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-sans leading-relaxed focus:outline-none resize-y"
-                  />
-                </div>
-              </div>
+              <PromptCopiedCard
+                output={paPromptOutput}
+                onCopy={() => {
+                  copyToClipboard(paPromptOutput);
+                  notifyCopied();
+                }}
+                onReopen={() => openAgent("personnel", paPromptOutput, activeAgents)}
+              />
             )}
           </div>
         )}
       </main>
+    </div>
+  );
+}
+
+function PromptCopiedCard({
+  output,
+  rows = 3,
+  onCopy,
+  onReopen,
+}: {
+  output: string;
+  rows?: number;
+  onCopy: () => void;
+  onReopen: () => void;
+}) {
+  return (
+    <div className="bg-secondary/50 border border-border rounded-xl p-5 space-y-3 animate-fade-in-up">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-foreground font-semibold text-sm">
+          <i className="fa-solid fa-check text-primary text-xs" />
+          <span>คัดลอกคำสั่งลงคลิปบอร์ดแล้ว — กด Ctrl+V ในหน้าต่างแชตแล้วกด Enter</span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onCopy}
+            className="h-8 px-3 rounded-md border border-border bg-card text-foreground text-xs font-semibold hover:bg-muted transition-colors duration-150 cursor-pointer"
+          >
+            คัดลอกซ้ำ
+          </button>
+          <button
+            type="button"
+            onClick={onReopen}
+            className="h-8 px-3 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors duration-150 cursor-pointer"
+          >
+            เปิดหน้าต่างแชตอีกครั้ง
+          </button>
+        </div>
+      </div>
+
+      <textarea
+        readOnly
+        rows={rows}
+        value={output}
+        aria-label="ข้อความคำสั่งที่คัดลอกแล้ว"
+        className="w-full p-3.5 rounded-lg bg-card border border-border text-foreground text-xs sm:text-sm font-sans leading-relaxed resize-y"
+      />
     </div>
   );
 }

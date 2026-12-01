@@ -24,6 +24,7 @@ export interface User {
   studentId?: string; // e.g. "67105"
   gradeLevel?: string; // e.g. "ม.3/1" (สำหรับนักเรียน: ชั้นเรียน / สำหรับครู: ห้องที่ปรึกษา)
   advisorRoom?: string; // e.g. "ม.2/1" (สำหรับครู: ครูประจำชั้น / ครูที่ปรึกษา)
+  schoolId?: string; // Canonical School ID (links users, classes, invites to the same school)
   schoolName?: string; // e.g. "โรงเรียนเตรียมอุดมศึกษา"
   affiliation?: string; // สังกัด เช่น สพม., สพป., สพฐ., สช.
   secArea?: string; // สำนักงานเขตพื้นที่การศึกษา เช่น สพม. กรุงเทพมหานคร เขต 1
@@ -40,7 +41,26 @@ export interface User {
   updatedAt: string; // ISO timestamp
 }
 
+/** A school entity, stored in the `schools` Firestore collection (doc id = canonical schoolId). */
+export interface School {
+  id: string;
+  schoolName: string;
+  normalizedSchoolName: string;
+  affiliation?: string;
+  secArea?: string;
+  address?: string;
+  moo?: string;
+  postalCode?: string;
+  province?: string;
+  district?: string;
+  subDistrict?: string;
+  createdByUid?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SchoolLocationInfo {
+  schoolId?: string;
   schoolName?: string;
   affiliation?: string; // สังกัด เช่น สพม., สพป., สพฐ.
   secArea?: string; // สำนักงานเขตพื้นที่การศึกษา เช่น สพม. กรุงเทพมหานคร เขต 1
@@ -58,6 +78,14 @@ export interface TeacherInvite {
   code: string;
   isUsed: boolean;
   note?: string; // e.g. "ครูสมชาย ใจดี"
+  schoolId?: string;
+  schoolName?: string;
+  affiliation?: string;
+  secArea?: string;
+  province?: string;
+  district?: string;
+  subDistrict?: string;
+  postalCode?: string;
   createdByUid?: string;
   createdByName?: string;
   createdAt: string; // ISO timestamp
@@ -72,6 +100,9 @@ export interface AdminInvite {
   code: string;
   isUsed: boolean;
   note?: string; // e.g. "ผู้บริหาร / หัวหน้าฝ่ายไอที"
+  schoolId?: string;
+  schoolName?: string;
+  secArea?: string;
   createdByUid?: string;
   createdByName?: string;
   createdAt: string; // ISO timestamp
@@ -87,6 +118,8 @@ export interface ParentViewToken {
   studentUid: string;
   studentId: string;
   studentName: string;
+  schoolId?: string;
+  schoolName?: string;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -97,6 +130,8 @@ export interface AdminWhitelist {
   id: string; // Email address, e.g. "admin@school.ac.th"
   email: string;
   isApproved: boolean;
+  schoolId?: string;
+  schoolName?: string;
   note?: string;
   addedByUid?: string;
   addedByName?: string;
@@ -113,6 +148,17 @@ export type ClassCover =
   | "moss";
 
 /** A class/course, stored in the `classes` Firestore collection. */
+/** Configurable AI Assistant division/agent per school, stored in `system_settings/ai_agents_{schoolId}`. */
+export interface SchoolAiAgent {
+  id: string;
+  name: string; // e.g. "ฝ่ายบริหารงานวิชาการ"
+  description: string;
+  url: string; // Public chat URL (e.g. LangMind agent link)
+  icon: string; // FontAwesome class, e.g. "fa-solid fa-book-bookmark"
+  color: "emerald" | "blue" | "amber" | "purple" | "rose" | "teal" | "indigo";
+  enabled?: boolean;
+}
+
 export interface Class {
   id: string;
   name: string; // subject name, e.g. "Algebra II"
@@ -120,6 +166,8 @@ export interface Class {
   cover: ClassCover;
   teacherId: string; // References User.id / uid
   teacherName: string;
+  schoolId?: string;
+  schoolName?: string;
   joinCode: string; // 6-digit code students use to join
   studentIds: string[]; // References User.id (students)
   createdAt: string;
@@ -194,6 +242,8 @@ export interface StudentRiskEntry {
 /** A leave request letter record, stored in `leave_requests` collection. */
 export interface LeaveRequest {
   id: string;
+  schoolId?: string;
+  schoolName?: string;
   studentId: string;
   studentName: string;
   prefix: string; // "เด็กชาย" | "เด็กหญิง" | "นาย" | "นางสาว"
@@ -225,6 +275,8 @@ export interface StudentSummary {
   fullName: string;
   searchName: string;
   normalizedFullName?: string;
+  schoolId?: string;
+  schoolName?: string;
   gradeLevel?: string;
   todayAttendance: {
     status: AttendanceStatus | "none";
@@ -265,9 +317,12 @@ export interface ParentLineLink {
 /** Announcement post created by a teacher. */
 export interface Announcement {
   id: string;
+  schoolId?: string;
   classId?: string;
   className?: string;
-  gradeLevel?: string; // Target room e.g. "ม.2/1" or all
+  gradeLevel?: string; // Target room e.g. "ม.2/1"
+  scheduleDay?: string; // e.g. "วันจันทร์"
+  periodLabel?: string; // e.g. "วันจันทร์ คาบที่ 2 (09:20–10:10)"
   teacherId: string;
   teacherName: string;
   title: string;

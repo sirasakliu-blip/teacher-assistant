@@ -242,10 +242,7 @@ export default function TeacherGradebook() {
   const submittedCount = submissions.length;
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden font-sans pb-16">
-      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[55%] h-[55%] bg-emerald-500/5 rounded-full blur-[120px] pointer-events-none" />
-
+    <div className="min-h-[100dvh] w-full bg-background overflow-x-clip font-sans pb-16">
       <TeacherNav />
 
       <main className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 md:px-10 py-8">

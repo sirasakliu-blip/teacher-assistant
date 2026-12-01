@@ -138,6 +138,15 @@ export default function AdminRegister() {
       return;
     }
 
+    if (!schoolName.trim() || !province.trim() || !district.trim() || !subDistrict.trim()) {
+      toast({
+        variant: "destructive",
+        title: "กรุณาระบุข้อมูลพื้นที่ตั้งโรงเรียนให้ครบถ้วน",
+        description: "ต้องระบุ ชื่อโรงเรียน, จังหวัด, อำเภอ/เขต และตำบล/แขวง ให้ครบ เพื่อแยกสถานศึกษาแต่ละแห่งออกจากกัน",
+      });
+      return;
+    }
+
     if (!displayName.trim()) {
       toast({
         variant: "destructive",
@@ -220,24 +229,21 @@ export default function AdminRegister() {
   }
 
   return (
-    <div className="min-h-[100dvh] w-full bg-background relative overflow-hidden flex items-center justify-center p-4 sm:p-6 font-sans py-12">
-      <div className="absolute top-[-15%] right-[-10%] w-[50%] h-[50%] bg-emerald-600/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] left-[-10%] w-[55%] h-[55%] bg-teal-500/5 rounded-full blur-[120px] pointer-events-none" />
-
-      <div className="w-full max-w-lg relative z-10 animate-fade-in-up">
+    <div className="min-h-[100dvh] w-full bg-background flex items-center justify-center p-4 sm:p-6 font-sans py-12">
+      <div className="w-full max-w-lg animate-fade-in-up">
         <Link
           href="/"
-          className="flex items-center gap-3 justify-center mb-6 group w-fit mx-auto"
+          className="flex items-center gap-2.5 justify-center mb-6 group w-fit mx-auto"
         >
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20 group-hover:scale-105 transition-transform">
-            <i className="fa-solid fa-graduation-cap text-lg" />
+          <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground shadow-xs">
+            <i className="fa-solid fa-graduation-cap text-base" />
           </div>
-          <span className="text-xl font-bold tracking-tight text-foreground">
-            EduConnect<span className="text-primary font-extrabold">360</span>
+          <span className="text-lg font-bold tracking-tight text-foreground">
+            EduConnect<span className="text-primary">360</span>
           </span>
         </Link>
 
-        <div className="glass-panel rounded-3xl p-6 sm:p-8 md:p-9 border-2 border-primary/20">
+        <div className="rounded-xl bg-card border border-border shadow-sm p-6 sm:p-8">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center text-lg">
               <i className="fa-solid fa-shield-halved" />

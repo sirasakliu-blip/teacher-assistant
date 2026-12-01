@@ -34,6 +34,7 @@ import {
   signOut,
 } from "firebase/auth";
 import { db, firebaseConfig } from "@/lib/firebase";
+import { DEFAULT_SCHOOL_AI_AGENTS } from "@/lib/ai-assistant";
 import type {
   AdminInvite,
   AdminWhitelist,
@@ -48,6 +49,9 @@ import type {
   ParentLineLink,
   ParentViewToken,
   ScheduleItem,
+  School,
+  SchoolAiAgent,
+  SchoolLocationInfo,
   DayOfWeek,
   StudentRiskEntry,
   StudentSummary,
@@ -103,6 +107,178 @@ async function deleteDocViaRest(collectionName: string, docId: string): Promise<
     console.warn(`REST deleteDoc fallback failed for ${collectionName}/${docId}:`, err);
     return false;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* School Identity & Multi-Tenant Helpers                              */
+/* ------------------------------------------------------------------ */
+
+/** Normalizes a Thai school name so minor prefix/spacing differences map to the same school. */
+export function normalizeSchoolName(raw?: string): string {
+  if (!raw) return "";
+  return raw
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/^(โรงเรียน|ร\.ร\.|ร\.ร|รร\.)\s*/i, "")
+    .trim()
+    .toLowerCase();
+}
+
+export function normalizeProvince(raw?: string): string {
+  if (!raw) return "";
+  const clean = raw
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/^(จังหวัด|จ\.)\s*/i, "")
+    .trim()
+    .toLowerCase();
+  if (clean === "กทม." || clean === "กทม" || clean === "กรุงเทพฯ" || clean === "กรุงเทพ") {
+    return "กรุงเทพมหานคร";
+  }
+  return clean;
+}
+
+export function normalizeDistrict(raw?: string): string {
+  if (!raw) return "";
+  return raw
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/^(อำเภอ|อ\.|เขต)\s*/i, "")
+    .trim()
+    .toLowerCase();
+}
+
+export function normalizeSubDistrict(raw?: string): string {
+  if (!raw) return "";
+  return raw
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/^(ตำบล|ต\.|แขวง)\s*/i, "")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Generates a deterministic, Firestore-safe canonical schoolId strictly from
+ * (schoolName + province + district + subDistrict).
+ * Only schools with the exact same normalized name AND same sub-district, district, and province
+ * will share the same schoolId and see each other.
+ */
+export function buildSchoolId(
+  schoolName?: string,
+  province?: string,
+  district?: string,
+  subDistrict?: string,
+): string {
+  const normName = normalizeSchoolName(schoolName);
+  if (!normName) return "";
+  const normProv = normalizeProvince(province);
+  const normDist = normalizeDistrict(district);
+  const normSub = normalizeSubDistrict(subDistrict);
+  const composite = `${normName}::prov=${normProv}::dist=${normDist}::sub=${normSub}`;
+
+  // Dual FNV-1a 32-bit hash for collision-resistant deterministic ASCII doc ID
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < composite.length; i++) {
+    const c = composite.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hex1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const hex2 = (h2 >>> 0).toString(16).padStart(8, "0");
+  return `sch_${hex1}${hex2}`;
+}
+
+/**
+ * Ensures a canonical school record exists in `schools/{schoolId}` and returns the `schoolId`.
+ */
+export async function ensureSchoolRecord(
+  schoolInfo?: SchoolLocationInfo,
+  createdByUid?: string,
+): Promise<string> {
+  if (!schoolInfo?.schoolName?.trim()) return "";
+  if (schoolInfo.schoolId) return schoolInfo.schoolId;
+
+  const schoolId = buildSchoolId(
+    schoolInfo.schoolName,
+    schoolInfo.province,
+    schoolInfo.district,
+    schoolInfo.subDistrict,
+  );
+  if (!schoolId) return "";
+
+  const database = requireDb();
+  const ref = doc(database, "schools", schoolId);
+  const existing = await getDoc(ref);
+  if (!existing.exists()) {
+    await setDoc(ref, {
+      id: schoolId,
+      schoolName: schoolInfo.schoolName.trim(),
+      normalizedSchoolName: normalizeSchoolName(schoolInfo.schoolName),
+      affiliation: schoolInfo.affiliation || "",
+      secArea: schoolInfo.secArea || "",
+      address: schoolInfo.address || "",
+      moo: schoolInfo.moo || "",
+      postalCode: schoolInfo.postalCode || "",
+      province: schoolInfo.province?.trim() || "",
+      district: schoolInfo.district?.trim() || "",
+      subDistrict: schoolInfo.subDistrict?.trim() || "",
+      normalizedProvince: normalizeProvince(schoolInfo.province),
+      normalizedDistrict: normalizeDistrict(schoolInfo.district),
+      normalizedSubDistrict: normalizeSubDistrict(schoolInfo.subDistrict),
+      createdByUid: createdByUid || "",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  return schoolId;
+}
+
+/**
+ * Checks if any staff member (teacher or admin) with the same normalized full name
+ * already exists in the same school (same schoolId = same schoolName + subDistrict + district + province).
+ */
+export async function checkTeacherNameDuplicate(
+  displayName: string,
+  schoolId?: string,
+  excludeUid?: string,
+): Promise<{ isDuplicate: boolean; existingName?: string }> {
+  const database = requireDb();
+  const { normalizedFullName } = normalizeThaiName(displayName);
+  const targetNorm = normalizedFullName.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!targetNorm || !schoolId) return { isDuplicate: false };
+
+  const snap = await getDocs(
+    query(
+      collection(database, "users"),
+      where("schoolId", "==", schoolId),
+      where("role", "in", ["teacher", "admin"]),
+    ),
+  );
+
+  for (const d of snap.docs) {
+    if (excludeUid && (d.id === excludeUid || d.data().uid === excludeUid)) {
+      continue;
+    }
+    const data = d.data();
+    const existingRawName = (data.fullName || data.displayName || "") as string;
+    const existingNorm = (
+      (data.normalizedFullName as string) ||
+      normalizeThaiName(existingRawName).normalizedFullName
+    )
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase();
+
+    if (existingNorm === targetNorm) {
+      return { isDuplicate: true, existingName: existingRawName };
+    }
+  }
+
+  return { isDuplicate: false };
 }
 
 /* ------------------------------------------------------------------ */
@@ -172,15 +348,29 @@ export async function createUserProfile(
   };
 }
 
-export async function getUserProfile(uid: string): Promise<User | null> {
+export async function getUserProfile(uid: string, email?: string): Promise<User | null> {
   const database = requireDb();
   let snap = await getDoc(doc(database, "users", uid));
   if (!snap.exists()) {
-    // Fallback: lookup by uid field or studentId
+    // Fallback: lookup by uid field, email (for Excel-imported students), or studentId
     const qUid = query(collection(database, "users"), where("uid", "==", uid));
     const snapUid = await getDocs(qUid);
     if (!snapUid.empty) {
       snap = snapUid.docs[0];
+    } else if (email) {
+      const qEmail = query(collection(database, "users"), where("email", "==", email));
+      const snapEmail = await getDocs(qEmail);
+      if (!snapEmail.empty) {
+        snap = snapEmail.docs[0];
+        // Link Firebase Auth uid to this pre-imported student document
+        try {
+          await setDoc(doc(database, "users", snap.id), { uid }, { merge: true });
+        } catch {
+          // ignore
+        }
+      } else {
+        return null;
+      }
     } else {
       const qStd = query(collection(database, "users"), where("studentId", "==", uid));
       const snapStd = await getDocs(qStd);
@@ -192,16 +382,61 @@ export async function getUserProfile(uid: string): Promise<User | null> {
     }
   }
   const data = snap.data();
+  if (!data) return null;
+  const computedGeoSchoolId =
+    data.schoolName && (data.province || data.district || data.subDistrict)
+      ? buildSchoolId(
+          data.schoolName as string,
+          data.province as string,
+          data.district as string,
+          data.subDistrict as string,
+        )
+      : "";
+  const resolvedSchoolId =
+    computedGeoSchoolId ||
+    (data.schoolId as string) ||
+    buildSchoolId(data.schoolName as string) ||
+    undefined;
+
+  // Auto-backfill canonical geo-based schoolId onto existing staff profiles in Firestore
+  if (
+    resolvedSchoolId &&
+    data.schoolId !== resolvedSchoolId &&
+    (data.role === "admin" || data.role === "teacher")
+  ) {
+    setDoc(
+      doc(database, "users", snap.id),
+      {
+        schoolId: resolvedSchoolId,
+        normalizedFullName:
+          data.normalizedFullName ||
+          normalizeThaiName((data.fullName || data.displayName || "") as string).normalizedFullName,
+      },
+      { merge: true },
+    ).catch(() => {});
+  }
   return {
     id: snap.id,
     uid: data.uid || snap.id,
     email: data.email,
     displayName: data.displayName,
     fullName: data.fullName || data.displayName,
+    searchName: data.searchName,
+    normalizedFullName: data.normalizedFullName,
     role: data.role,
     studentId: data.studentId,
     gradeLevel: data.gradeLevel || null,
     advisorRoom: data.advisorRoom || data.gradeLevel || null,
+    schoolId: resolvedSchoolId,
+    schoolName: data.schoolName || "",
+    affiliation: data.affiliation || "",
+    secArea: data.secArea || "",
+    address: data.address || "",
+    moo: data.moo || "",
+    postalCode: data.postalCode || "",
+    province: data.province || "",
+    district: data.district || "",
+    subDistrict: data.subDistrict || "",
     phoneNumber: data.phoneNumber || "",
     lineId: data.lineId || "",
     parentViewToken: data.parentViewToken,
@@ -211,6 +446,52 @@ export async function getUserProfile(uid: string): Promise<User | null> {
     createdAt: tsToISO(data.createdAt),
     updatedAt: tsToISO(data.updatedAt),
   };
+}
+
+/** Finds student user accounts matching a given studentId across schools (for multi-school student login). */
+export async function findStudentAccountsByStudentId(studentId: string): Promise<
+  Array<{
+    id: string;
+    uid: string;
+    email: string;
+    displayName: string;
+    studentId: string;
+    gradeLevel?: string;
+    schoolId?: string;
+    schoolName?: string;
+    province?: string;
+    district?: string;
+    subDistrict?: string;
+    rawPassword?: string;
+  }>
+> {
+  const cleanId = studentId.trim().replace(/\s+/g, "");
+  if (!cleanId) return [];
+  const database = requireDb();
+  const snap = await getDocs(
+    query(
+      collection(database, "users"),
+      where("role", "==", "student"),
+      where("studentId", "==", cleanId),
+    ),
+  );
+  return snap.docs.map((d) => {
+    const data = d.data();
+    return {
+      id: d.id,
+      uid: (data.uid as string) || d.id,
+      email: (data.email as string) || "",
+      displayName: (data.fullName || data.displayName || "นักเรียน") as string,
+      studentId: (data.studentId as string) || cleanId,
+      gradeLevel: (data.gradeLevel as string) || undefined,
+      schoolId: (data.schoolId as string) || undefined,
+      schoolName: (data.schoolName as string) || undefined,
+      province: (data.province as string) || undefined,
+      district: (data.district as string) || undefined,
+      subDistrict: (data.subDistrict as string) || undefined,
+      rawPassword: (data.rawPassword || data.initialPassword) as string | undefined,
+    };
+  });
 }
 
 /** Bulk-fetches user profiles by id (Firestore doc reads, one per id -- fine for class roster sizes). */
@@ -224,9 +505,14 @@ export async function getUsersByIds(ids: string[]): Promise<User[]> {
       const data = snap.data();
       return {
         id: snap.id,
-        uid: data.uid,
-        email: data.email,
-        displayName: data.displayName,
+        uid: data.uid || snap.id,
+        email: data.email || "",
+        displayName: data.displayName || data.fullName || "",
+        fullName: data.fullName || data.displayName || "",
+        studentId: data.studentId,
+        gradeLevel: data.gradeLevel || undefined,
+        schoolId: data.schoolId || undefined,
+        schoolName: data.schoolName || undefined,
         role: data.role,
         linkedStudentIds: (data.linkedStudentIds as string[]) ?? [],
         photoURL: data.photoURL ?? null,
@@ -254,6 +540,8 @@ function mapClassDoc(id: string, data: Record<string, unknown>): Class {
     cover: data.cover as ClassCover,
     teacherId: data.teacherId as string,
     teacherName: data.teacherName as string,
+    schoolId: (data.schoolId as string) || undefined,
+    schoolName: (data.schoolName as string) || undefined,
     joinCode: data.joinCode as string,
     studentIds: (data.studentIds as string[]) ?? [],
     createdAt: tsToISO(data.createdAt),
@@ -267,9 +555,12 @@ export async function createClass(input: {
   cover: ClassCover;
   teacherId: string;
   teacherName: string;
+  schoolId?: string;
+  schoolName?: string;
 }): Promise<Class> {
   const database = requireDb();
   const normalizedGrade = normalizeGradeRoom(input.gradeLevel);
+  const schoolId = input.schoolId || undefined;
 
   // Check if an identical class already exists for this teacher
   try {
@@ -299,15 +590,18 @@ export async function createClass(input: {
     joinCode = generateJoinCode();
   }
 
-  // Auto-find any students registered with this gradeLevel (e.g. ม.2/1) so they are enrolled immediately
+  // Auto-find any students registered with this gradeLevel AND same schoolId so they are enrolled immediately
   let autoStudentIds: string[] = [];
   try {
+    const studentConstraints = [
+      where("role", "==", "student"),
+      where("gradeLevel", "==", normalizedGrade),
+    ];
+    if (schoolId) {
+      studentConstraints.push(where("schoolId", "==", schoolId));
+    }
     const studentSnaps = await getDocs(
-      query(
-        collection(database, "users"),
-        where("role", "==", "student"),
-        where("gradeLevel", "==", normalizedGrade),
-      ),
+      query(collection(database, "users"), ...studentConstraints),
     );
     autoStudentIds = studentSnaps.docs.map((d) => d.id);
   } catch (err) {
@@ -320,6 +614,8 @@ export async function createClass(input: {
     cover: input.cover,
     teacherId: input.teacherId,
     teacherName: input.teacherName,
+    schoolId: schoolId || null,
+    schoolName: input.schoolName || null,
     joinCode,
     studentIds: autoStudentIds,
     createdAt: serverTimestamp(),
@@ -334,26 +630,34 @@ export async function getClassesForTeacher(
   teacherId: string,
   advisorRoom?: string,
   viewAll?: boolean,
+  schoolId?: string,
 ): Promise<Class[]> {
   const database = requireDb();
 
   // If viewAll is explicitly requested (e.g. Admin browsing all school classes)
   if (viewAll) {
-    const allSnap = await getDocs(query(collection(database, "classes"), limit(100)));
+    const q = schoolId
+      ? query(collection(database, "classes"), where("schoolId", "==", schoolId), limit(200))
+      : query(collection(database, "classes"), limit(100));
+    const allSnap = await getDocs(q);
     const map = new Map<string, Class>();
     allSnap.docs.forEach((d) => map.set(d.id, mapClassDoc(d.id, d.data())));
     return Array.from(map.values());
   }
 
-  // Otherwise, strictly load ONLY classes owned by this teacher or where this teacher is homeroom advisor!
+  // Otherwise, strictly load ONLY classes owned by this teacher or where this teacher is homeroom advisor (within the same school)!
   const promises = [
     getDocs(query(collection(database, "classes"), where("teacherId", "==", teacherId))),
   ];
 
   if (advisorRoom && advisorRoom.trim()) {
     const cleanRoom = normalizeGradeRoom(advisorRoom.trim());
+    const advisorConstraints = [where("gradeLevel", "==", cleanRoom)];
+    if (schoolId) {
+      advisorConstraints.push(where("schoolId", "==", schoolId));
+    }
     promises.push(
-      getDocs(query(collection(database, "classes"), where("gradeLevel", "==", cleanRoom))),
+      getDocs(query(collection(database, "classes"), ...advisorConstraints)),
     );
   }
 
@@ -430,6 +734,21 @@ export async function joinClassByCode(
     studentIds: [...existing.studentIds, studentId],
     updatedAt: serverTimestamp(),
   });
+  if (existing.schoolId) {
+    try {
+      await setDoc(
+        doc(database, "users", studentId),
+        {
+          schoolId: existing.schoolId,
+          ...(existing.schoolName ? { schoolName: existing.schoolName } : {}),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+    } catch (err) {
+      console.warn("Could not sync student schoolId on class join:", err);
+    }
+  }
   return { ...existing, studentIds: [...existing.studentIds, studentId] };
 }
 
@@ -551,21 +870,25 @@ export async function updateOrSetStudentAttendance(input: {
   classId: string;
   sessionId: string;
   studentId: string;
+  studentCode?: string;
   studentName: string;
   date: string;
   status: AttendanceStatus;
 }): Promise<void> {
   const database = requireDb();
+  const candidateIds = Array.from(new Set([input.studentId, input.studentCode].filter(Boolean))) as string[];
   const existing = await getDocs(
     query(
       collection(database, "attendance"),
       where("sessionId", "==", input.sessionId),
-      where("studentId", "==", input.studentId),
+      where("studentId", "in", candidateIds),
     ),
   );
   if (!existing.empty) {
     const docId = existing.docs[0].id;
     await updateDoc(doc(database, "attendance", docId), {
+      studentId: input.studentId,
+      ...(input.studentCode ? { studentCode: input.studentCode } : {}),
       status: input.status,
       updatedAt: serverTimestamp(),
     });
@@ -574,6 +897,7 @@ export async function updateOrSetStudentAttendance(input: {
       classId: input.classId,
       sessionId: input.sessionId,
       studentId: input.studentId,
+      ...(input.studentCode ? { studentCode: input.studentCode } : {}),
       studentName: input.studentName,
       date: input.date,
       status: input.status,
@@ -606,14 +930,17 @@ export async function batchSetAllAttendance(input: {
   const existingMap = new Map<string, string>();
   existingSnap.docs.forEach((d) => {
     const data = d.data();
-    if (data.studentId) existingMap.set(data.studentId, d.id);
+    if (data.studentId) existingMap.set(String(data.studentId), d.id);
+    if (data.studentCode) existingMap.set(String(data.studentCode), d.id);
   });
 
   for (const s of input.students) {
-    const sid = s.studentId || s.id;
-    const existingDocId = existingMap.get(sid);
+    const primaryUid = s.id || s.studentId;
+    const existingDocId = existingMap.get(primaryUid) || (s.studentId ? existingMap.get(s.studentId) : undefined);
     if (existingDocId) {
       batch.update(doc(database, "attendance", existingDocId), {
+        studentId: primaryUid,
+        studentCode: s.studentId || "",
         status: input.status,
         updatedAt: serverTimestamp(),
       });
@@ -622,7 +949,8 @@ export async function batchSetAllAttendance(input: {
       batch.set(newRef, {
         classId: input.classId,
         sessionId: input.sessionId,
-        studentId: sid,
+        studentId: primaryUid,
+        studentCode: s.studentId || "",
         studentName: s.fullName,
         date: input.date,
         status: input.status,
@@ -635,11 +963,11 @@ export async function batchSetAllAttendance(input: {
   await batch.commit();
 
   input.students.forEach((s) => {
-    syncStudentSummary(s.studentId || s.id).catch(() => {});
+    syncStudentSummary(s.id || s.studentId).catch(() => {});
   });
 }
 
-/** Queries all students belonging to a class (by gradeLevel and studentIds) */
+/** Queries all students belonging to a class (strictly scoped by schoolId, gradeLevel, and studentIds) */
 export async function getClassStudents(cls: Class): Promise<Array<{
   id: string;
   uid: string;
@@ -652,17 +980,22 @@ export async function getClassStudents(cls: Class): Promise<Array<{
 
   if (cls.gradeLevel) {
     try {
+      const gradeConstraints = [
+        where("role", "==", "student"),
+        where("gradeLevel", "==", cls.gradeLevel),
+      ];
+      if (cls.schoolId) {
+        gradeConstraints.push(where("schoolId", "==", cls.schoolId));
+      }
       const snapByGrade = await getDocs(
-        query(
-          collection(database, "users"),
-          where("role", "==", "student"),
-          where("gradeLevel", "==", cls.gradeLevel),
-        ),
+        query(collection(database, "users"), ...gradeConstraints),
       );
       snapByGrade.docs.forEach((d) => {
         const data = d.data();
-        const sId = (data.studentId || d.id.replace(/^std_/, "")).toString();
-        studentsMap.set(sId, {
+        // If class has schoolId, ensure student belongs to same school
+        if (cls.schoolId && data.schoolId && data.schoolId !== cls.schoolId) return;
+        const sId = (data.studentId || d.id.replace(/^std_(?:sch_[a-f0-9]+_)?/, "")).toString();
+        studentsMap.set(d.id, {
           id: d.id,
           uid: data.uid || d.id,
           studentId: sId,
@@ -682,9 +1015,9 @@ export async function getClassStudents(cls: Class): Promise<Array<{
           const uSnap = await getDoc(doc(database, "users", sid));
           if (uSnap.exists()) {
             const data = uSnap.data();
-            const sId = (data.studentId || uSnap.id.replace(/^std_/, "")).toString();
-            if (!studentsMap.has(sId)) {
-              studentsMap.set(sId, {
+            const sId = (data.studentId || uSnap.id.replace(/^std_(?:sch_[a-f0-9]+_)?/, "")).toString();
+            if (!studentsMap.has(uSnap.id)) {
+              studentsMap.set(uSnap.id, {
                 id: uSnap.id,
                 uid: data.uid || uSnap.id,
                 studentId: sId,
@@ -734,7 +1067,7 @@ export function subscribeSessionAttendance(
   });
 }
 
-/** Historical attendance rate for a class: total check-ins / (sessions * roster size). */
+/** Historical attendance rate for a class: attended check-ins (excluding absent) / (sessions * roster size). */
 export async function getClassAttendanceRate(
   classId: string,
   rosterSize: number,
@@ -745,9 +1078,9 @@ export async function getClassAttendanceRate(
     getDocs(query(collection(database, "attendance"), where("classId", "==", classId))),
   ]);
   const totalSessions = sessionsSnap.size;
-  const totalCheckins = attendanceSnap.size;
+  const totalCheckins = attendanceSnap.docs.filter((d) => d.data().status !== "absent").length;
   const possible = totalSessions * rosterSize;
-  const rate = possible > 0 ? Math.round((totalCheckins / possible) * 100) : 0;
+  const rate = possible > 0 ? Math.min(100, Math.round((totalCheckins / possible) * 100)) : 0;
   return { rate, totalSessions, totalCheckins };
 }
 
@@ -772,12 +1105,12 @@ function mapSubmissionDoc(id: string, data: Record<string, unknown>): Submission
   return {
     id,
     assignmentId: data.assignmentId as string,
-    classId: data.classId as string,
+    classId: (data.classId as string) || "",
     studentId: data.studentId as string,
-    studentName: data.studentName as string,
+    studentName: (data.studentName as string) || "",
     content: (data.content as string | null) ?? null,
     fileName: (data.fileName as string | null) ?? null,
-    status: data.status as Submission["status"],
+    status: ((data.status as Submission["status"]) || "submitted"),
     score: (data.score as number | null) ?? null,
     submittedAt: tsToISO(data.submittedAt),
     gradedAt: data.gradedAt ? tsToISO(data.gradedAt) : null,
@@ -944,22 +1277,32 @@ export async function recordOrUpdateStudentScore(
   score: number,
 ): Promise<void> {
   const database = requireDb();
-  const q = query(
-    collection(database, "submissions"),
-    where("assignmentId", "==", assignmentId),
-    where("studentId", "==", studentId),
-  );
-  const snap = await getDocs(q);
+  const [assignment, studentProfile, snap] = await Promise.all([
+    getAssignmentById(assignmentId),
+    getUserProfile(studentId),
+    getDocs(
+      query(
+        collection(database, "submissions"),
+        where("assignmentId", "==", assignmentId),
+        where("studentId", "==", studentId),
+      ),
+    ),
+  ]);
   if (!snap.empty) {
     const docId = snap.docs[0].id;
     await updateDoc(doc(database, "submissions", docId), {
+      ...(assignment?.classId ? { classId: assignment.classId } : {}),
+      status: snap.docs[0].data().status || "submitted",
       score,
       gradedAt: serverTimestamp(),
     });
   } else {
     await addDoc(collection(database, "submissions"), {
       assignmentId,
+      classId: assignment?.classId || "",
       studentId,
+      studentName: studentProfile?.fullName || studentProfile?.displayName || "",
+      status: "submitted",
       content: "คะแนนบันทึกโดยตรงจากครูผู้สอน",
       fileName: null,
       fileUrl: null,
@@ -1017,8 +1360,16 @@ export async function getClassRiskAnalysis(cls: Class): Promise<StudentRiskEntry
   const totalSessions = sessionsSnap.size;
   const checkinCountByStudent = new Map<string, number>();
   attendanceSnap.docs.forEach((d) => {
-    const studentId = d.data().studentId as string;
-    checkinCountByStudent.set(studentId, (checkinCountByStudent.get(studentId) ?? 0) + 1);
+    const data = d.data();
+    if (data.status === "absent") return;
+    const studentId = data.studentId as string;
+    if (studentId) {
+      checkinCountByStudent.set(studentId, (checkinCountByStudent.get(studentId) ?? 0) + 1);
+    }
+    if (data.studentCode && data.studentCode !== studentId) {
+      const codeKey = String(data.studentCode);
+      checkinCountByStudent.set(codeKey, (checkinCountByStudent.get(codeKey) ?? 0) + 1);
+    }
   });
 
   const submissionByKey = new Map<string, Submission>();
@@ -1027,9 +1378,12 @@ export async function getClassRiskAnalysis(cls: Class): Promise<StudentRiskEntry
   const entries: StudentRiskEntry[] = [];
 
   for (const student of students) {
-    const checkins = checkinCountByStudent.get(student.id) ?? 0;
+    const checkins =
+      checkinCountByStudent.get(student.id) ??
+      (student.studentId ? checkinCountByStudent.get(student.studentId) : undefined) ??
+      0;
     const attendanceRate =
-      totalSessions > 0 ? Math.round((checkins / totalSessions) * 100) : 100;
+      totalSessions > 0 ? Math.min(100, Math.round((checkins / totalSessions) * 100)) : 100;
 
     let lateOrMissingCount = 0;
     for (const assignment of assignments) {
@@ -1165,11 +1519,11 @@ export async function getParentStudentData(studentId: string) {
     ? null
     : mapAttendanceDoc(todayAttendanceSnap.docs[0].id, todayAttendanceSnap.docs[0].data());
 
-  // Historical attendance rate
+  // Historical attendance rate (excluding absent records)
   const allStudentAttendanceSnap = await getDocs(
     query(collection(database, "attendance"), where("studentId", "==", studentId)),
   );
-  const totalCheckins = allStudentAttendanceSnap.size;
+  const totalCheckins = allStudentAttendanceSnap.docs.filter((d) => d.data().status !== "absent").length;
 
   let totalSessions = 0;
   for (const c of classes) {
@@ -1177,7 +1531,7 @@ export async function getParentStudentData(studentId: string) {
     totalSessions += sSnap.size;
   }
 
-  const attendanceRate = totalSessions > 0 ? Math.round((totalCheckins / totalSessions) * 100) : 100;
+  const attendanceRate = totalSessions > 0 ? Math.min(100, Math.round((totalCheckins / totalSessions) * 100)) : 100;
 
   // Real homework from classes
   const homeworkList: Array<{
@@ -1248,6 +1602,8 @@ export async function getParentStudentData(studentId: string) {
 function mapLeaveRequestDoc(id: string, data: Record<string, unknown>): LeaveRequest {
   return {
     id,
+    schoolId: (data.schoolId as string | undefined) || undefined,
+    schoolName: (data.schoolName as string | undefined) || undefined,
     studentId: data.studentId as string,
     studentName: data.studentName as string,
     prefix: (data.prefix as string) || "เด็กชาย",
@@ -1296,9 +1652,12 @@ export async function getLeaveRequestsForStudent(studentId: string): Promise<Lea
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export async function getAllLeaveRequests(): Promise<LeaveRequest[]> {
+export async function getAllLeaveRequests(schoolId?: string): Promise<LeaveRequest[]> {
   const database = requireDb();
-  const snaps = await getDocs(collection(database, "leave_requests"));
+  const q = schoolId
+    ? query(collection(database, "leave_requests"), where("schoolId", "==", schoolId))
+    : collection(database, "leave_requests");
+  const snaps = await getDocs(q);
   return snaps.docs
     .map((d) => mapLeaveRequestDoc(d.id, d.data()))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -1353,6 +1712,14 @@ export async function getTeacherInvite(code: string): Promise<TeacherInvite | nu
     code: data.code || snap.id,
     isUsed: !!data.isUsed,
     note: data.note || "",
+    schoolId: data.schoolId || undefined,
+    schoolName: data.schoolName || undefined,
+    affiliation: data.affiliation || undefined,
+    secArea: data.secArea || undefined,
+    province: data.province || undefined,
+    district: data.district || undefined,
+    subDistrict: data.subDistrict || undefined,
+    postalCode: data.postalCode || undefined,
     createdByUid: data.createdByUid || "",
     createdByName: data.createdByName || "",
     createdAt: tsToISO(data.createdAt),
@@ -1362,9 +1729,12 @@ export async function getTeacherInvite(code: string): Promise<TeacherInvite | nu
   };
 }
 
-export async function getAllTeacherInvites(): Promise<TeacherInvite[]> {
+export async function getAllTeacherInvites(schoolId?: string): Promise<TeacherInvite[]> {
   const database = requireDb();
-  const snaps = await getDocs(collection(database, "teacher_invites"));
+  const q = schoolId
+    ? query(collection(database, "teacher_invites"), where("schoolId", "==", schoolId))
+    : collection(database, "teacher_invites");
+  const snaps = await getDocs(q);
   return snaps.docs
     .map((snap) => {
       const data = snap.data();
@@ -1373,6 +1743,10 @@ export async function getAllTeacherInvites(): Promise<TeacherInvite[]> {
         code: data.code || snap.id,
         isUsed: !!data.isUsed,
         note: data.note || "",
+        schoolId: data.schoolId || undefined,
+        schoolName: data.schoolName || undefined,
+        affiliation: data.affiliation || undefined,
+        secArea: data.secArea || undefined,
         createdByUid: data.createdByUid || "",
         createdByName: data.createdByName || "",
         createdAt: tsToISO(data.createdAt),
@@ -1386,9 +1760,13 @@ export async function getAllTeacherInvites(): Promise<TeacherInvite[]> {
 
 export function subscribeTeacherInvites(
   callback: (invites: TeacherInvite[]) => void,
+  schoolId?: string,
 ): Unsubscribe {
   const database = requireDb();
-  return onSnapshot(collection(database, "teacher_invites"), (snaps) => {
+  const q = schoolId
+    ? query(collection(database, "teacher_invites"), where("schoolId", "==", schoolId))
+    : collection(database, "teacher_invites");
+  return onSnapshot(q, (snaps) => {
     const list = snaps.docs
       .map((snap) => {
         const data = snap.data();
@@ -1397,6 +1775,10 @@ export function subscribeTeacherInvites(
           code: data.code || snap.id,
           isUsed: !!data.isUsed,
           note: data.note || "",
+          schoolId: data.schoolId || undefined,
+          schoolName: data.schoolName || undefined,
+          affiliation: data.affiliation || undefined,
+          secArea: data.secArea || undefined,
           createdByUid: data.createdByUid || "",
           createdByName: data.createdByName || "",
           createdAt: tsToISO(data.createdAt),
@@ -1414,6 +1796,7 @@ export async function createTeacherInvite(options: {
   note?: string;
   createdByUid?: string;
   createdByName?: string;
+  schoolInfo?: SchoolLocationInfo;
 }): Promise<TeacherInvite> {
   const database = requireDb();
   let code = generateTeacherInviteCode();
@@ -1432,6 +1815,14 @@ export async function createTeacherInvite(options: {
     code,
     isUsed: false,
     note: options.note?.trim() || "",
+    schoolId: options.schoolInfo?.schoolId || null,
+    schoolName: options.schoolInfo?.schoolName || null,
+    affiliation: options.schoolInfo?.affiliation || null,
+    secArea: options.schoolInfo?.secArea || null,
+    province: options.schoolInfo?.province || null,
+    district: options.schoolInfo?.district || null,
+    subDistrict: options.schoolInfo?.subDistrict || null,
+    postalCode: options.schoolInfo?.postalCode || null,
     createdByUid: options.createdByUid || null,
     createdByName: options.createdByName || null,
     createdAt: serverTimestamp(),
@@ -1445,6 +1836,10 @@ export async function createTeacherInvite(options: {
     code,
     isUsed: false,
     note: options.note?.trim() || "",
+    schoolId: options.schoolInfo?.schoolId,
+    schoolName: options.schoolInfo?.schoolName,
+    affiliation: options.schoolInfo?.affiliation,
+    secArea: options.schoolInfo?.secArea,
     createdByUid: options.createdByUid,
     createdByName: options.createdByName,
     createdAt: new Date().toISOString(),
@@ -1460,6 +1855,7 @@ export async function createTeacherInvitesBatch(
     prefixNote?: string;
     createdByUid?: string;
     createdByName?: string;
+    schoolInfo?: SchoolLocationInfo;
   }
 ): Promise<TeacherInvite[]> {
   const database = requireDb();
@@ -1485,6 +1881,14 @@ export async function createTeacherInvitesBatch(
       code,
       isUsed: false,
       note,
+      schoolId: options.schoolInfo?.schoolId || null,
+      schoolName: options.schoolInfo?.schoolName || null,
+      affiliation: options.schoolInfo?.affiliation || null,
+      secArea: options.schoolInfo?.secArea || null,
+      province: options.schoolInfo?.province || null,
+      district: options.schoolInfo?.district || null,
+      subDistrict: options.schoolInfo?.subDistrict || null,
+      postalCode: options.schoolInfo?.postalCode || null,
       createdByUid: options.createdByUid || null,
       createdByName: options.createdByName || null,
       createdAt: serverTimestamp(),
@@ -1498,6 +1902,10 @@ export async function createTeacherInvitesBatch(
       code,
       isUsed: false,
       note,
+      schoolId: options.schoolInfo?.schoolId,
+      schoolName: options.schoolInfo?.schoolName,
+      affiliation: options.schoolInfo?.affiliation,
+      secArea: options.schoolInfo?.secArea,
       createdByUid: options.createdByUid,
       createdByName: options.createdByName,
       createdAt: new Date().toISOString(),
@@ -1676,6 +2084,7 @@ export async function createParentViewTokenDoc(
   studentUid: string,
   studentId: string,
   studentName: string,
+  schoolInfo?: { schoolId?: string; schoolName?: string },
 ): Promise<string> {
   const database = requireDb();
   const token = generateParentViewToken();
@@ -1685,6 +2094,8 @@ export async function createParentViewTokenDoc(
     studentUid,
     studentId,
     studentName,
+    schoolId: schoolInfo?.schoolId || null,
+    schoolName: schoolInfo?.schoolName || null,
     isActive: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -1720,8 +2131,11 @@ export async function resetParentViewToken(studentUid: string): Promise<string> 
   const studentId = userData?.studentId || "";
   const studentName = userData?.displayName || userData?.fullName || "นักเรียน";
 
-  // Create new 24-character token
-  const newToken = await createParentViewTokenDoc(studentUid, studentId, studentName);
+  // Create new 24-character token preserving schoolId & schoolName
+  const newToken = await createParentViewTokenDoc(studentUid, studentId, studentName, {
+    schoolId: userData?.schoolId,
+    schoolName: userData?.schoolName,
+  });
   return newToken;
 }
 
@@ -1796,9 +2210,12 @@ export async function getParentViewData(token: string) {
   };
 }
 
-export async function getAllParentViewTokens(): Promise<ParentViewToken[]> {
+export async function getAllParentViewTokens(schoolId?: string): Promise<ParentViewToken[]> {
   const database = requireDb();
-  const snaps = await getDocs(collection(database, "parent_view_tokens"));
+  const q = schoolId
+    ? query(collection(database, "parent_view_tokens"), where("schoolId", "==", schoolId))
+    : collection(database, "parent_view_tokens");
+  const snaps = await getDocs(q);
   return snaps.docs
     .map((snap) => {
       const data = snap.data();
@@ -1808,6 +2225,8 @@ export async function getAllParentViewTokens(): Promise<ParentViewToken[]> {
         studentUid: data.studentUid,
         studentId: data.studentId,
         studentName: data.studentName,
+        schoolId: data.schoolId || undefined,
+        schoolName: data.schoolName || undefined,
         isActive: !!data.isActive,
         createdAt: tsToISO(data.createdAt),
         updatedAt: tsToISO(data.updatedAt),
@@ -1840,6 +2259,7 @@ export async function addAdminToWhitelist(
   email: string,
   note?: string,
   addedBy?: { uid: string; name: string },
+  schoolInfo?: SchoolLocationInfo,
 ): Promise<void> {
   const database = requireDb();
   const cleanEmail = email.trim().toLowerCase();
@@ -1848,15 +2268,20 @@ export async function addAdminToWhitelist(
     email: cleanEmail,
     isApproved: true,
     note: note?.trim() || "",
+    schoolId: schoolInfo?.schoolId || null,
+    schoolName: schoolInfo?.schoolName || null,
     addedByUid: addedBy?.uid || null,
     addedByName: addedBy?.name || null,
     createdAt: serverTimestamp(),
   });
 }
 
-export async function getAllAdminWhitelist(): Promise<AdminWhitelist[]> {
+export async function getAllAdminWhitelist(schoolId?: string): Promise<AdminWhitelist[]> {
   const database = requireDb();
-  const snaps = await getDocs(collection(database, "admin_whitelist"));
+  const q = schoolId
+    ? query(collection(database, "admin_whitelist"), where("schoolId", "==", schoolId))
+    : collection(database, "admin_whitelist");
+  const snaps = await getDocs(q);
   return snaps.docs
     .map((snap) => {
       const data = snap.data();
@@ -1864,6 +2289,8 @@ export async function getAllAdminWhitelist(): Promise<AdminWhitelist[]> {
         id: snap.id,
         email: data.email || snap.id,
         isApproved: !!data.isApproved,
+        schoolId: data.schoolId || undefined,
+        schoolName: data.schoolName || undefined,
         note: data.note || "",
         addedByUid: data.addedByUid || "",
         addedByName: data.addedByName || "",
@@ -1883,9 +2310,12 @@ export async function deleteAdminFromWhitelist(email: string): Promise<void> {
 /* User Management for Admin                                          */
 /* ------------------------------------------------------------------ */
 
-export async function getAllUsers(): Promise<User[]> {
+export async function getAllUsers(schoolId?: string): Promise<User[]> {
   const database = requireDb();
-  const snaps = await getDocs(collection(database, "users"));
+  const q = schoolId
+    ? query(collection(database, "users"), where("schoolId", "==", schoolId))
+    : collection(database, "users");
+  const snaps = await getDocs(q);
   return snaps.docs
     .map((snap) => {
       const data = snap.data();
@@ -1895,11 +2325,21 @@ export async function getAllUsers(): Promise<User[]> {
         email: data.email || "",
         displayName: data.displayName || "",
         fullName: data.fullName || data.displayName || "",
+        searchName: data.searchName || "",
+        normalizedFullName: data.normalizedFullName || "",
         photoURL: data.photoURL ?? null,
         role: data.role,
         studentId: data.studentId,
         gradeLevel: data.gradeLevel || null,
         advisorRoom: data.advisorRoom || data.gradeLevel || null,
+        schoolId: data.schoolId || undefined,
+        schoolName: data.schoolName || "",
+        affiliation: data.affiliation || "",
+        secArea: data.secArea || "",
+        province: data.province || "",
+        district: data.district || "",
+        subDistrict: data.subDistrict || "",
+        postalCode: data.postalCode || "",
         phoneNumber: data.phoneNumber || "",
         lineId: data.lineId || "",
         parentViewToken: data.parentViewToken,
@@ -1990,9 +2430,9 @@ export function normalizeThaiName(input: string): {
   if (!input) return { normalizedFullName: "", searchName: "", firstName: "", lastName: "" };
   let text = input.trim().replace(/\s+/g, " ");
 
-  // Remove common prefixes
+  // Remove common prefixes (students + teachers/staff, including compound prefixes like "ครู นายสมชาย")
   const prefixRegex =
-    /^(เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.|ด\.ช|ด\.ญ|นางสาว|น\.ส\.|น\.ส|นาย|นาง|น้อง|ลูก|คุณ)\s*/i;
+    /^(?:(?:เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.|ด\.ช|ด\.ญ|นางสาว|น\.ส\.|น\.ส|นาย|นาง|ว่าที่ร้อยตรี|ว่าที่\s*ร\.ต\.|คุณครู|ครู|อาจารย์|อ\.|ดร\.|ผอ\.|รอง\s*ผอ\.|รองผอ\.|น้อง|ลูก|คุณ)\s*)+/i;
   const withoutPrefix = text.replace(prefixRegex, "").trim();
   const parts = withoutPrefix.split(" ");
   const firstName = parts[0] || "";
@@ -2072,63 +2512,71 @@ export async function syncStudentSummary(studentUid: string): Promise<StudentSum
   const totalCount = attendanceRecords.length;
   const rate = totalCount > 0 ? Math.round(((presentCount + lateCount) / totalCount) * 100) : 100;
 
-  // Compute grades from classes & submissions
+  // Compute grades from classes, assignments (for accurate maxScore normalization), & submissions
   const gradesList: StudentSummary["grades"] = [];
   let totalGradePoints = 0;
   let gradedCount = 0;
 
   for (const cls of classes) {
-    const classSubs = submissions.filter((s) => s.classId === cls.id && s.score !== null);
+    const classAssignments = await getAssignmentsForClass(cls.id);
+    const maxScoreByAssignment = new Map<string, number>();
+    classAssignments.forEach((a) => maxScoreByAssignment.set(a.id, a.maxScore || 100));
+
+    const classSubs = submissions.filter(
+      (s) =>
+        (s.classId === cls.id || maxScoreByAssignment.has(s.assignmentId)) &&
+        s.score !== null &&
+        s.score !== undefined,
+    );
+
     if (classSubs.length > 0) {
-      const avgScore =
-        classSubs.reduce((acc, curr) => acc + (curr.score || 0), 0) / classSubs.length;
+      const avgPercent =
+        classSubs.reduce((acc, curr) => {
+          const maxS = maxScoreByAssignment.get(curr.assignmentId) || 100;
+          const pct = maxS > 0 ? ((curr.score || 0) / maxS) * 100 : 0;
+          return acc + Math.min(100, Math.max(0, pct));
+        }, 0) / classSubs.length;
+
       let gradeStr = "4";
       let gradeNum = 4.0;
-      if (avgScore < 50) {
+      if (avgPercent < 50) {
         gradeStr = "0";
         gradeNum = 0;
-      } else if (avgScore < 55) {
+      } else if (avgPercent < 55) {
         gradeStr = "1";
         gradeNum = 1.0;
-      } else if (avgScore < 60) {
+      } else if (avgPercent < 60) {
         gradeStr = "1.5";
         gradeNum = 1.5;
-      } else if (avgScore < 65) {
+      } else if (avgPercent < 65) {
         gradeStr = "2";
         gradeNum = 2.0;
-      } else if (avgScore < 70) {
+      } else if (avgPercent < 70) {
         gradeStr = "2.5";
         gradeNum = 2.5;
-      } else if (avgScore < 75) {
+      } else if (avgPercent < 75) {
         gradeStr = "3";
         gradeNum = 3.0;
-      } else if (avgScore < 80) {
+      } else if (avgPercent < 80) {
         gradeStr = "3.5";
         gradeNum = 3.5;
       }
 
       gradesList.push({
         subjectName: cls.name,
-        score: Math.round(avgScore),
+        score: Math.round(avgPercent),
         maxScore: 100,
         grade: gradeStr,
       });
 
       totalGradePoints += gradeNum;
       gradedCount++;
-    } else {
-      gradesList.push({
-        subjectName: cls.name,
-        score: 85,
-        maxScore: 100,
-        grade: "4",
-      });
-      totalGradePoints += 4.0;
-      gradedCount++;
     }
   }
 
-  const gpa = gradedCount > 0 ? Number((totalGradePoints / gradedCount).toFixed(2)) : 3.85;
+  const gpa = gradedCount > 0 ? Number((totalGradePoints / gradedCount).toFixed(2)) : undefined;
+  const resolvedSchoolId = userData.schoolId || classes.find((c) => c.schoolId)?.schoolId || undefined;
+  const resolvedSchoolName = userData.schoolName || classes.find((c) => c.schoolName)?.schoolName || undefined;
 
   const summaryData: StudentSummary = {
     studentUid,
@@ -2136,7 +2584,9 @@ export async function syncStudentSummary(studentUid: string): Promise<StudentSum
     fullName,
     searchName: normalized.searchName,
     normalizedFullName: normalized.normalizedFullName,
-    gradeLevel: classes[0]?.gradeLevel || "มัธยมศึกษา",
+    schoolId: resolvedSchoolId,
+    schoolName: resolvedSchoolName,
+    gradeLevel: userData.gradeLevel || classes[0]?.gradeLevel || "มัธยมศึกษา",
     todayAttendance: {
       status: todayStatus,
       date: todayStr,
@@ -2152,13 +2602,16 @@ export async function syncStudentSummary(studentUid: string): Promise<StudentSum
       rate,
     },
     grades: gradesList,
-    gpa,
+    ...(gpa !== undefined ? { gpa } : {}),
     parentViewToken: userData.parentViewToken,
     updatedAt: new Date().toISOString(),
   };
 
   await setDoc(doc(database, "student_summaries", studentUid), {
     ...summaryData,
+    schoolId: resolvedSchoolId || null,
+    schoolName: resolvedSchoolName || null,
+    gpa: gpa ?? null,
     updatedAt: serverTimestamp(),
   });
 
@@ -2178,6 +2631,8 @@ export async function getStudentSummary(studentUid: string): Promise<StudentSumm
       fullName: data.fullName,
       searchName: data.searchName,
       normalizedFullName: data.normalizedFullName,
+      schoolId: data.schoolId || undefined,
+      schoolName: data.schoolName || undefined,
       gradeLevel: data.gradeLevel,
       todayAttendance: data.todayAttendance || { status: "none", date: "" },
       attendanceStats: data.attendanceStats || {
@@ -2189,7 +2644,7 @@ export async function getStudentSummary(studentUid: string): Promise<StudentSumm
         rate: 100,
       },
       grades: data.grades || [],
-      gpa: data.gpa,
+      gpa: data.gpa ?? undefined,
       parentViewToken: data.parentViewToken,
       updatedAt: tsToISO(data.updatedAt),
     };
@@ -2219,9 +2674,9 @@ export async function searchStudentsByQuery(searchTerm: string): Promise<User[]>
 
   const resultsMap = new Map<string, User>();
 
-  // Helper to add user to results
+  // Helper to add user to results (keyed by unique doc id so students with same studentId in different schools never collide!)
   function addFoundUser(u: User) {
-    const key = u.studentId || u.id;
+    const key = u.id;
     if (!resultsMap.has(key)) {
       resultsMap.set(key, u);
     }
@@ -2251,6 +2706,8 @@ export async function searchStudentsByQuery(searchTerm: string): Promise<User[]>
             role: data.role,
             studentId: data.studentId,
             gradeLevel: data.gradeLevel || "มัธยมศึกษา",
+            schoolId: data.schoolId || undefined,
+            schoolName: data.schoolName || undefined,
             parentViewToken: data.parentViewToken,
             inviteCodeUsed: data.inviteCodeUsed,
             linkedStudentIds: (data.linkedStudentIds as string[]) ?? [],
@@ -2279,7 +2736,9 @@ export async function searchStudentsByQuery(searchTerm: string): Promise<User[]>
             fullName: data.fullName || "นักเรียน",
             role: "student",
             studentId: data.studentId,
-            gradeLevel: "มัธยมศึกษา",
+            gradeLevel: data.gradeLevel || "มัธยมศึกษา",
+            schoolId: data.schoolId || undefined,
+            schoolName: data.schoolName || undefined,
             linkedStudentIds: [],
             photoURL: null,
             createdAt: tsToISO(data.updatedAt),
@@ -2317,6 +2776,8 @@ export async function searchStudentsByQuery(searchTerm: string): Promise<User[]>
           role: data.role,
           studentId: data.studentId,
           gradeLevel: data.gradeLevel || "มัธยมศึกษา",
+          schoolId: data.schoolId || undefined,
+          schoolName: data.schoolName || undefined,
           parentViewToken: data.parentViewToken,
           inviteCodeUsed: data.inviteCodeUsed,
           linkedStudentIds: (data.linkedStudentIds as string[]) ?? [],
@@ -2360,6 +2821,8 @@ export async function searchStudentsByQuery(searchTerm: string): Promise<User[]>
             role: data.role,
             studentId: data.studentId,
             gradeLevel: data.gradeLevel || "มัธยมศึกษา",
+            schoolId: data.schoolId || undefined,
+            schoolName: data.schoolName || undefined,
             parentViewToken: data.parentViewToken,
             inviteCodeUsed: data.inviteCodeUsed,
             linkedStudentIds: (data.linkedStudentIds as string[]) ?? [],
@@ -2479,10 +2942,14 @@ export async function createStudentAccountByStaff(input: {
   className?: string;
   password?: string;
   classIdToEnroll?: string;
+  schoolInfo?: SchoolLocationInfo;
 }): Promise<User> {
   const cleanStudentId = input.studentId.trim().replace(/\s+/g, "");
   const cleanFullName = input.fullName.trim();
   const rawPassword = input.password?.trim() || cleanStudentId;
+  const schoolId = input.schoolInfo?.schoolId || undefined;
+  const schoolName = input.schoolInfo?.schoolName || undefined;
+  const secArea = input.schoolInfo?.secArea || undefined;
 
   if (!cleanStudentId) throw new Error("กรุณากรอกรหัสนักเรียน");
   if (!cleanFullName) throw new Error("กรุณากรอกชื่อ-นามสกุลนักเรียน");
@@ -2490,7 +2957,9 @@ export async function createStudentAccountByStaff(input: {
   // Allow any password length. Firebase Auth enforces >= 6 chars;
   // map short passwords deterministically to `STD_PASS_${rawPassword}`
   const authPassword = rawPassword.length >= 6 ? rawPassword : `STD_PASS_${rawPassword}`;
-  const syntheticEmail = `${cleanStudentId}@student.school.local`;
+  const syntheticEmail = schoolId
+    ? `${cleanStudentId}.${schoolId}@student.school.local`
+    : `${cleanStudentId}@student.school.local`;
 
   // Secondary Firebase App Instance to protect current teacher/admin login session
   const secondaryAppName = `SecondaryAuth_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
@@ -2552,15 +3021,17 @@ export async function createStudentAccountByStaff(input: {
   const database = requireDb();
   const normalized = normalizeThaiName(cleanFullName);
 
-  // If newUid was not obtained from Auth, look up existing doc or fallback to std_{cleanStudentId}
+  // If newUid was not obtained from Auth, look up existing doc or fallback to std_{schoolId}_{cleanStudentId}
   if (!newUid) {
+    const stdConstraints = [where("studentId", "==", cleanStudentId)];
+    if (schoolId) stdConstraints.push(where("schoolId", "==", schoolId));
     const existingSnap = await getDocs(
-      query(collection(database, "users"), where("studentId", "==", cleanStudentId))
+      query(collection(database, "users"), ...stdConstraints)
     );
     if (!existingSnap.empty) {
       newUid = existingSnap.docs[0].id;
     } else {
-      newUid = `std_${cleanStudentId}`;
+      newUid = schoolId ? `std_${schoolId}_${cleanStudentId}` : `std_${cleanStudentId}`;
     }
   }
 
@@ -2579,14 +3050,19 @@ export async function createStudentAccountByStaff(input: {
       normalizedFullName: normalized.normalizedFullName,
       studentId: cleanStudentId,
       gradeLevel: input.className?.trim() || data.gradeLevel || "มัธยมศึกษา",
+      ...(schoolId ? { schoolId } : {}),
+      ...(schoolName ? { schoolName } : {}),
+      ...(secArea ? { secArea } : {}),
       initialPassword: rawPassword,
       rawPassword: rawPassword,
       updatedAt: serverTimestamp(),
     });
   } else {
-    // Check if another doc has this studentId
+    // Check if another doc in the same school has this studentId
+    const stdConstraints = [where("studentId", "==", cleanStudentId)];
+    if (schoolId) stdConstraints.push(where("schoolId", "==", schoolId));
     const stdQuery = await getDocs(
-      query(collection(database, "users"), where("studentId", "==", cleanStudentId))
+      query(collection(database, "users"), ...stdConstraints)
     );
     if (!stdQuery.empty) {
       const existingDoc = stdQuery.docs[0];
@@ -2600,6 +3076,9 @@ export async function createStudentAccountByStaff(input: {
         normalizedFullName: normalized.normalizedFullName,
         studentId: cleanStudentId,
         gradeLevel: input.className?.trim() || data.gradeLevel || "มัธยมศึกษา",
+        ...(schoolId ? { schoolId } : {}),
+        ...(schoolName ? { schoolName } : {}),
+        ...(secArea ? { secArea } : {}),
         initialPassword: rawPassword,
         rawPassword: rawPassword,
         updatedAt: serverTimestamp(),
@@ -2612,6 +3091,8 @@ export async function createStudentAccountByStaff(input: {
         studentUid: newUid,
         studentId: cleanStudentId,
         studentName: cleanFullName,
+        schoolId: schoolId || null,
+        schoolName: schoolName || null,
         isActive: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -2627,6 +3108,9 @@ export async function createStudentAccountByStaff(input: {
         role: "student",
         studentId: cleanStudentId,
         gradeLevel: input.className?.trim() || "มัธยมศึกษา",
+        schoolId: schoolId || null,
+        schoolName: schoolName || null,
+        secArea: secArea || null,
         initialPassword: rawPassword,
         rawPassword: rawPassword,
         parentViewToken,
@@ -2669,18 +3153,46 @@ export async function createStudentAccountByStaff(input: {
   };
 }
 
-/** Updates a teacher's contact details (Name, Phone number, LINE ID). */
+/** Updates a teacher's contact details (Name, Phone number, LINE ID) with school-scoped duplicate name guard. */
 export async function updateTeacherContactProfile(
   teacherUid: string,
   data: { displayName?: string; phoneNumber?: string; lineId?: string; advisorRoom?: string },
+  schoolId?: string,
 ): Promise<void> {
   const database = requireDb();
   const ref = doc(database, "users", teacherUid);
+
+  let resolvedSchoolId = schoolId;
+  if (data.displayName !== undefined && data.displayName.trim()) {
+    if (!resolvedSchoolId) {
+      const existingProfile = await getUserProfile(teacherUid);
+      resolvedSchoolId = existingProfile?.schoolId;
+    }
+    if (resolvedSchoolId) {
+      const dupCheck = await checkTeacherNameDuplicate(
+        data.displayName.trim(),
+        resolvedSchoolId,
+        teacherUid,
+      );
+      if (dupCheck.isDuplicate) {
+        throw new Error(
+          `ในโรงเรียนนี้มีบุคลากรชื่อ "${dupCheck.existingName}" อยู่แล้ว ไม่สามารถเปลี่ยนเป็นชื่อซ้ำกันได้`
+        );
+      }
+    }
+  }
+
   const payload: Record<string, any> = {
     updatedAt: serverTimestamp(),
   };
-  if (data.displayName !== undefined) payload.displayName = data.displayName.trim();
-  if (data.displayName !== undefined) payload.fullName = data.displayName.trim();
+  if (data.displayName !== undefined) {
+    const cleanName = data.displayName.trim();
+    const norm = normalizeThaiName(cleanName);
+    payload.displayName = cleanName;
+    payload.fullName = cleanName;
+    payload.searchName = norm.searchName;
+    payload.normalizedFullName = norm.normalizedFullName;
+  }
   if (data.phoneNumber !== undefined) payload.phoneNumber = data.phoneNumber.trim();
   if (data.lineId !== undefined) payload.lineId = data.lineId.trim();
   if (data.advisorRoom !== undefined) {
@@ -2699,11 +3211,15 @@ export async function getTeacherContactsForStudent(studentUid: string): Promise<
 
   const teacherMap = new Map<string, TeacherContact>();
 
-  // 1. First, search for the Homeroom / Advisor Teacher (ครูประจำชั้น / ที่ปรึกษา)
+  // 1. First, search for the Homeroom / Advisor Teacher (ครูประจำชั้น / ที่ปรึกษา) within the same school
   if (studentGrade) {
     try {
+      const advConstraints = [where("advisorRoom", "==", studentGrade)];
+      if (student?.schoolId) {
+        advConstraints.push(where("schoolId", "==", student.schoolId));
+      }
       const advSnap = await getDocs(
-        query(collection(database, "users"), where("advisorRoom", "==", studentGrade)),
+        query(collection(database, "users"), ...advConstraints),
       );
       advSnap.forEach((d) => {
         const tData = d.data();
@@ -2773,11 +3289,14 @@ export async function getTeacherContactsForStudent(studentUid: string): Promise<
   return Array.from(teacherMap.values()).sort((a, b) => (b.isAdvisor ? 1 : 0) - (a.isAdvisor ? 1 : 0));
 }
 
-/** Creates a new announcement post. */
+/** Creates a new announcement post (scoped to schoolId). */
 export async function createAnnouncement(input: {
+  schoolId?: string;
   classId?: string;
   className?: string;
   gradeLevel?: string;
+  scheduleDay?: string;
+  periodLabel?: string;
   teacherId: string;
   teacherName: string;
   title: string;
@@ -2786,9 +3305,12 @@ export async function createAnnouncement(input: {
 }): Promise<Announcement> {
   const database = requireDb();
   const payload = {
+    schoolId: input.schoolId || null,
     classId: input.classId || null,
     className: input.className || null,
     gradeLevel: input.gradeLevel || null,
+    scheduleDay: input.scheduleDay || null,
+    periodLabel: input.periodLabel || null,
     teacherId: input.teacherId,
     teacherName: input.teacherName,
     title: input.title.trim(),
@@ -2801,15 +3323,18 @@ export async function createAnnouncement(input: {
   return {
     id: docRef.id,
     ...payload,
+    schoolId: input.schoolId,
     classId: input.classId,
     className: input.className,
     gradeLevel: input.gradeLevel,
+    scheduleDay: input.scheduleDay,
+    periodLabel: input.periodLabel,
     priority: input.priority || "normal",
     createdAt: new Date().toISOString(),
   };
 }
 
-/** Retrieves announcements relevant to a student (by their enrolled classes and grade level). */
+/** Retrieves announcements relevant to a student (strictly isolated by schoolId, enrolled classes, and grade level). */
 export async function getAnnouncementsForStudent(studentUid: string): Promise<Announcement[]> {
   const database = requireDb();
   const [student, classes] = await Promise.all([
@@ -2817,6 +3342,7 @@ export async function getAnnouncementsForStudent(studentUid: string): Promise<An
     getClassesForStudent(studentUid),
   ]);
   const studentGrade = student?.gradeLevel?.trim() || "";
+  const studentSchoolId = student?.schoolId || classes.find((c) => c.schoolId)?.schoolId;
   const classIds = classes.map((c) => c.id);
 
   try {
@@ -2828,9 +3354,12 @@ export async function getAnnouncementsForStudent(studentUid: string): Promise<An
         const data = d.data();
         return {
           id: d.id,
+          schoolId: data.schoolId || undefined,
           classId: data.classId || undefined,
           className: data.className || undefined,
           gradeLevel: data.gradeLevel || undefined,
+          scheduleDay: data.scheduleDay || undefined,
+          periodLabel: data.periodLabel || undefined,
           teacherId: data.teacherId || "",
           teacherName: data.teacherName || "คุณครู",
           title: data.title || "",
@@ -2840,14 +3369,16 @@ export async function getAnnouncementsForStudent(studentUid: string): Promise<An
         };
       })
       .filter((a) => {
-        // 1. Entire school / general announcement
-        if (!a.classId && !a.gradeLevel) return true;
-        // 2. Targeted to student's grade or advisor room (e.g. "ม.2/1" or "ม.2")
-        if (a.gradeLevel && studentGrade) {
-          if (a.gradeLevel === studentGrade || studentGrade.startsWith(a.gradeLevel)) return true;
-        }
-        // 3. Class-specific announcement
+        // 1. Class-specific announcement for an enrolled class always matches
         if (a.classId && classIds.includes(a.classId)) return true;
+        // Enforce school isolation for grade-level / advisor room announcements
+        if (studentSchoolId && a.schoolId && a.schoolId !== studentSchoolId) return false;
+        if (studentSchoolId && !a.schoolId) return false;
+        if (!studentSchoolId && a.schoolId) return false;
+        // 2. Targeted strictly to student's exact room (prevents "ม.2/1" matching "ม.2/10")
+        if (a.gradeLevel && studentGrade) {
+          if (a.gradeLevel.trim() === studentGrade) return true;
+        }
         return false;
       });
   } catch (err) {
@@ -2876,6 +3407,12 @@ export async function getStudentHomeworkDetailed(studentUid: string) {
     for (const a of assignments) {
       const sub = await getSubmissionForStudent(a.id, studentUid);
       const derived = deriveSubmissionStatus(a, sub ?? undefined);
+      const statusVal: "submitted" | "missing" | "late" | "graded" | "open" =
+        sub && sub.score !== null && sub.score !== undefined
+          ? "graded"
+          : derived === "pending"
+            ? "open"
+            : derived;
       homeworkList.push({
         id: a.id,
         classId: c.id,
@@ -2885,7 +3422,7 @@ export async function getStudentHomeworkDetailed(studentUid: string) {
         dueDate: a.dueDate,
         maxScore: a.maxScore,
         submission: sub,
-        status: derived.status,
+        status: statusVal,
       });
     }
   }
@@ -2991,9 +3528,12 @@ export async function assignClassAdvisor(
 /**
  * Returns all school classes for admin dashboard
  */
-export async function getAllSchoolClasses(): Promise<Class[]> {
+export async function getAllSchoolClasses(schoolId?: string): Promise<Class[]> {
   const database = requireDb();
-  const snap = await getDocs(query(collection(database, "classes"), limit(100)));
+  const q = schoolId
+    ? query(collection(database, "classes"), where("schoolId", "==", schoolId), limit(200))
+    : query(collection(database, "classes"), limit(100));
+  const snap = await getDocs(q);
   return snap.docs.map((d) => mapClassDoc(d.id, d.data()));
 }
 
@@ -3003,13 +3543,16 @@ export async function getAllSchoolClasses(): Promise<Class[]> {
  * - Cleans up ghost classes with 0 students
  * - Normalizes non-standard room formats
  */
-export async function deduplicateClasses(): Promise<{
+export async function deduplicateClasses(schoolId?: string): Promise<{
   scanned: number;
   merged: number;
   removed: number;
 }> {
   const database = requireDb();
-  const snap = await getDocs(collection(database, "classes"));
+  const q = schoolId
+    ? query(collection(database, "classes"), where("schoolId", "==", schoolId))
+    : collection(database, "classes");
+  const snap = await getDocs(q);
   const docs = snap.docs;
   let merged = 0;
   let removed = 0;
@@ -3089,6 +3632,7 @@ export async function bulkImportStudentsAndClasses(
   }>,
   adminUid: string,
   onProgress?: (current: number, total: number) => void,
+  schoolInfo?: SchoolLocationInfo,
 ): Promise<{
   totalStudents: number;
   createdStudents: number;
@@ -3098,12 +3642,17 @@ export async function bulkImportStudentsAndClasses(
   const database = requireDb();
   const roomsMap = new Map<string, Array<{ studentId: string; fullName: string; uid: string }>>();
   let createdStudents = 0;
+  const schoolId = schoolInfo?.schoolId || undefined;
+  const schoolName = schoolInfo?.schoolName || undefined;
+  const secArea = schoolInfo?.secArea || undefined;
 
-  // 1. Pre-fetch all existing student users in 1 single query instead of 500+ round trips!
+  // 1. Pre-fetch all existing student users in THIS school
   const existingMap = new Map<string, string>(); // studentId -> uid
   try {
+    const studentConstraints = [where("role", "==", "student")];
+    if (schoolId) studentConstraints.push(where("schoolId", "==", schoolId));
     const existingSnap = await getDocs(
-      query(collection(database, "users"), where("role", "==", "student")),
+      query(collection(database, "users"), ...studentConstraints),
     );
     existingSnap.docs.forEach((d) => {
       const data = d.data();
@@ -3114,10 +3663,13 @@ export async function bulkImportStudentsAndClasses(
     console.warn("Pre-fetch users error:", err);
   }
 
-  // 2. Pre-fetch all existing classes in 1 single query!
+  // 2. Pre-fetch all existing classes in THIS school
   const existingClassesMap = new Map<string, { id: string; studentIds: string[] }>();
   try {
-    const classSnap = await getDocs(collection(database, "classes"));
+    const classQuery = schoolId
+      ? query(collection(database, "classes"), where("schoolId", "==", schoolId))
+      : collection(database, "classes");
+    const classSnap = await getDocs(classQuery);
     classSnap.docs.forEach((d) => {
       const cData = d.data();
       if (cData.gradeLevel) {
@@ -3142,7 +3694,9 @@ export async function bulkImportStudentsAndClasses(
     if (!cleanId || !cleanName) continue;
 
     const normalizedRoom = normalizeGradeRoom(item.gradeLevel);
-    const syntheticEmail = `${cleanId}@student.school.local`;
+    const syntheticEmail = schoolId
+      ? `${cleanId}.${schoolId}@student.school.local`
+      : `${cleanId}@student.school.local`;
     const normalized = normalizeThaiName(cleanName);
 
     const existingUid = existingMap.get(cleanId);
@@ -3155,11 +3709,14 @@ export async function bulkImportStudentsAndClasses(
         gradeLevel: normalizedRoom,
         fullName: cleanName,
         displayName: cleanName,
+        ...(schoolId ? { schoolId } : {}),
+        ...(schoolName ? { schoolName } : {}),
+        ...(secArea ? { secArea } : {}),
         updatedAt: serverTimestamp(),
       });
       opCount++;
     } else {
-      uid = `std_${cleanId}`;
+      uid = schoolId ? `std_${schoolId}_${cleanId}` : `std_${cleanId}`;
       const parentViewToken = generateParentViewToken();
 
       const tokenRef = doc(database, "parent_view_tokens", parentViewToken);
@@ -3168,6 +3725,8 @@ export async function bulkImportStudentsAndClasses(
         studentUid: uid,
         studentId: cleanId,
         studentName: cleanName,
+        schoolId: schoolId || null,
+        schoolName: schoolName || null,
         isActive: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -3185,6 +3744,9 @@ export async function bulkImportStudentsAndClasses(
         role: "student",
         studentId: cleanId,
         gradeLevel: normalizedRoom,
+        schoolId: schoolId || null,
+        schoolName: schoolName || null,
+        secArea: secArea || null,
         parentViewToken,
         linkedStudentIds: [],
         photoURL: null,
@@ -3232,7 +3794,7 @@ export async function bulkImportStudentsAndClasses(
 
   // 4. Batch update or create classes
   const classList: string[] = [];
-  const covers: ClassCover[] = ["emerald", "teal", "cyan", "blue", "indigo", "violet"];
+  const covers: ClassCover[] = ["emerald", "teal", "lime", "forest", "mint", "moss"];
   let coverIdx = 0;
 
   for (const [room, studentsInRoom] of roomsMap.entries()) {
@@ -3252,11 +3814,16 @@ export async function bulkImportStudentsAndClasses(
     } else {
       const classRef = doc(collection(database, "classes"));
       const randomCode = `CLS-${room.replace(/[^a-zA-Z0-9ก-๙]/g, "")}-${Math.floor(10 + Math.random() * 90)}`;
+      const joinCode = generateJoinCode();
       batch.set(classRef, {
         name: `ห้องเรียน ${room}`,
         gradeLevel: room,
         teacherId: adminUid || "school_admin",
+        teacherName: "ผู้ดูแลระบบ",
+        schoolId: schoolId || null,
+        schoolName: schoolName || null,
         studentIds: studentUids,
+        joinCode,
         code: randomCode,
         cover: covers[coverIdx % covers.length],
         createdAt: serverTimestamp(),
@@ -3658,55 +4225,92 @@ export function generateDefaultSchedule(
   return items;
 }
 
+/**
+ * Filters out legacy auto-generated placeholder schedule items that had synthetic IDs
+ * without timestamps (`monday_p1` or `teach_monday_p1`), preserving all real user-created
+ * or user-edited schedule items.
+ */
+function stripLegacyFakeScheduleItems(items: ScheduleItem[], mode: "class" | "teacher"): ScheduleItem[] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  if (mode === "teacher") {
+    return items.filter((it) => {
+      const id = String(it?.id || "");
+      // Legacy generateDefaultTeacherSchedule used exact `teach_<day>_p<n>` without timestamp
+      if (/^teach_(monday|tuesday|wednesday|thursday|friday)_p\d+$/.test(id)) {
+        return false;
+      }
+      return true;
+    });
+  }
+  // For class schedules: if every item matches exact `<day>_p<n>` without timestamp, it came from generateDefaultSchedule
+  const allSyntheticClassIds = items.every((it) =>
+    /^(monday|tuesday|wednesday|thursday|friday)_p\d+$/.test(String(it?.id || "")),
+  );
+  if (allSyntheticClassIds && items.length >= 25) {
+    return [];
+  }
+  return items;
+}
+
 export async function getClassSchedule(
   gradeLevel: string,
   studentClasses: Class[] = [],
+  schoolId?: string,
 ): Promise<ScheduleItem[]> {
   const database = requireDb();
   const norm = normalizeGradeRoom(gradeLevel) || "ม.2/1";
-  const docId = norm.replace(/[^a-zA-Z0-9ก-๙]/g, "_");
+  const baseDocId = norm.replace(/[^a-zA-Z0-9ก-๙]/g, "_");
+  const resolvedSchoolId = schoolId || studentClasses.find((c) => c.schoolId)?.schoolId;
+  const docId = resolvedSchoolId ? `${resolvedSchoolId}__${baseDocId}` : baseDocId;
 
-  // 1. Try exact room document (e.g. schedules/ม_2_1)
+  // 1. Try exact school+room document (e.g. schedules/sch_xxx__ม_2_1)
   try {
     const snap = await withTimeout(getDoc(doc(database, "schedules", docId)), 3000);
     if (snap.exists()) {
       const data = snap.data();
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        return data.items;
-      }
+      const cleaned = stripLegacyFakeScheduleItems(
+        Array.isArray(data.items) ? data.items : [],
+        "class",
+      );
+      return cleaned;
     }
   } catch (err) {
     console.warn("Could not fetch room schedule from firestore:", err);
   }
 
-  // 2. Try general grade level document (e.g. schedules/ม_2)
+  // 2. Try general school+grade level document (e.g. schedules/sch_xxx__ม_2)
   const year = extractGradeYear(norm);
-  const generalDocId = `ม_${year}`;
+  const generalDocId = resolvedSchoolId ? `${resolvedSchoolId}__ม_${year}` : `ม_${year}`;
   try {
     const snapGen = await withTimeout(getDoc(doc(database, "schedules", generalDocId)), 3000);
     if (snapGen.exists()) {
       const data = snapGen.data();
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        return data.items;
-      }
+      const cleaned = stripLegacyFakeScheduleItems(
+        Array.isArray(data.items) ? data.items : [],
+        "class",
+      );
+      return cleaned;
     }
   } catch (err) {
     console.warn("Could not fetch general grade schedule from firestore:", err);
   }
 
-  // 3. Fallback to generated default curriculum for that grade year
-  return generateDefaultSchedule(norm, studentClasses);
+  // 3. Return empty array when no real schedule has been configured (never fabricate fake subjects)
+  return [];
 }
 
 export async function saveClassSchedule(
   gradeLevel: string,
   items: ScheduleItem[],
+  schoolId?: string,
 ): Promise<void> {
   const database = requireDb();
   const norm = normalizeGradeRoom(gradeLevel) || "ม.2/1";
-  const docId = norm.replace(/[^a-zA-Z0-9ก-๙]/g, "_");
+  const baseDocId = norm.replace(/[^a-zA-Z0-9ก-๙]/g, "_");
+  const docId = schoolId ? `${schoolId}__${baseDocId}` : baseDocId;
 
   await setDoc(doc(database, "schedules", docId), {
+    schoolId: schoolId || null,
     gradeLevel: norm,
     items,
     updatedAt: serverTimestamp(),
@@ -3831,12 +4435,16 @@ export async function getDetailedStudentAttendance(studentUid: string) {
   };
 }
 
-/** Retrieves all registered teachers and admins from users collection. */
-export async function getAllTeachers(): Promise<User[]> {
+/** Retrieves all registered teachers and admins from users collection (scoped by schoolId if provided). */
+export async function getAllTeachers(schoolId?: string): Promise<User[]> {
   const database = requireDb();
   try {
+    const constraints = [where("role", "in", ["teacher", "admin"])];
+    if (schoolId) {
+      constraints.push(where("schoolId", "==", schoolId));
+    }
     const snaps = await getDocs(
-      query(collection(database, "users"), where("role", "in", ["teacher", "admin"])),
+      query(collection(database, "users"), ...constraints),
     );
     return snaps.docs
       .map((d) => {
@@ -3850,6 +4458,9 @@ export async function getAllTeachers(): Promise<User[]> {
           role: data.role || "teacher",
           advisorRoom: data.advisorRoom || data.gradeLevel || "",
           gradeLevel: data.gradeLevel || data.advisorRoom || "",
+          schoolId: data.schoolId || undefined,
+          schoolName: data.schoolName || "",
+          secArea: data.secArea || "",
           phoneNumber: data.phoneNumber || "",
           lineId: data.lineId || "",
           linkedStudentIds: [],
@@ -3929,7 +4540,34 @@ export function generateDefaultTeacherSchedule(
   return items;
 }
 
-/** Retrieves teaching timetable for a specific teacher. */
+/** Normalize Thai teacher name for cross-matching room timetables (strips honorifics & prefixes). */
+function normalizeTeacherNameForMatch(name?: string | null): string {
+  return (name || "")
+    .trim()
+    .replace(/^(คุณครู|ครู|อาจารย์|อ\.|ผอ\.|ดร\.|ว่าที่ร้อยตรี|ว่าที่\s*ร\.ต\.|นางสาว|น\.ส\.|นาย|นาง)\s*/gu, "")
+    .replace(/^(คุณครู|ครู|อาจารย์|อ\.|ดร\.|นางสาว|น\.ส\.|นาย|นาง)\s*/gu, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+function isSameTeacherName(aNorm: string, bNorm: string): boolean {
+  if (!aNorm || !bNorm) return false;
+  if (aNorm === bNorm) return true;
+  const aParts = aNorm.split(" ");
+  const bParts = bNorm.split(" ");
+  // Allow first-name match only when one side entered just the first name (e.g. "ครูสมชาย" vs "นายสมชาย ใจดี")
+  if (aParts.length === 1 && bParts[0] === aParts[0] && aParts[0].length >= 3) return true;
+  if (bParts.length === 1 && aParts[0] === bParts[0] && bParts[0].length >= 3) return true;
+  return false;
+}
+
+/**
+ * Retrieves the REAL teaching timetable for a specific teacher:
+ * 1. Reads real items saved in `teacher_schedules/{teacherId}` (purging legacy fake items).
+ * 2. Also scans real room timetables in `schedules` (scoped to `schoolId`) for periods
+ *    assigned to this teacher's name, merging any missing `(day, period)` slots.
+ * 3. Returns `[]` if no real schedule exists (never fabricates random/fake periods).
+ */
 export async function getTeacherSchedule(
   teacherId: string,
   teacherUser?: Partial<User> | null,
@@ -3938,26 +4576,91 @@ export async function getTeacherSchedule(
   const database = requireDb();
   if (!teacherId) return [];
 
+  let directItems: ScheduleItem[] = [];
+
+  // 1. Direct teacher_schedules/{teacherId}
   try {
     const snap = await withTimeout(getDoc(doc(database, "teacher_schedules", teacherId)), 3000);
     if (snap.exists()) {
       const data = snap.data();
-      if (Array.isArray(data.items) && data.items.length > 0) {
-        return data.items;
-      }
+      directItems = stripLegacyFakeScheduleItems(
+        Array.isArray(data.items) ? data.items : [],
+        "teacher",
+      );
     }
   } catch (err) {
     console.warn("Could not fetch teacher schedule from firestore:", err);
   }
 
-  // Fallback to generated default teaching schedule
-  const fallbackTeacher: Partial<User> = teacherUser || {
-    id: teacherId,
-    displayName: "คุณครูผู้สอน",
-    fullName: "คุณครูผู้สอน",
-    advisorRoom: "ม.2/1",
+  // 2. Also check REAL saved room schedules in `schedules` matching this teacher's name
+  const candidateNames = Array.from(
+    new Set(
+      [teacherUser?.fullName, teacherUser?.displayName]
+        .map((n) => normalizeTeacherNameForMatch(n))
+        .filter(Boolean),
+    ),
+  );
+
+  const mergedBySlot = new Map<string, ScheduleItem>();
+  for (const item of directItems) {
+    mergedBySlot.set(`${item.day}_${item.period}`, item);
+  }
+
+  const resolvedSchoolId = teacherUser?.schoolId || classes.find((c) => c.schoolId)?.schoolId;
+  if (candidateNames.length > 0 && resolvedSchoolId) {
+    try {
+      const scheduleQuery = query(
+        collection(database, "schedules"),
+        where("schoolId", "==", resolvedSchoolId),
+      );
+      const snaps = await withTimeout(getDocs(scheduleQuery), 4000);
+
+      snaps.docs.forEach((docSnap) => {
+        const data = docSnap.data();
+        const docRoom = typeof data.gradeLevel === "string" ? data.gradeLevel : "";
+        const realRoomItems = stripLegacyFakeScheduleItems(
+          Array.isArray(data.items) ? (data.items as ScheduleItem[]) : [],
+          "class",
+        );
+
+        for (const item of realRoomItems) {
+          const itemTeacherNorm = normalizeTeacherNameForMatch(item.teacherName);
+          if (!itemTeacherNorm) continue;
+
+          const isMatch = candidateNames.some((cand) => isSameTeacherName(itemTeacherNorm, cand));
+          if (!isMatch) continue;
+
+          const slotKey = `${item.day}_${item.period}`;
+          if (!mergedBySlot.has(slotKey)) {
+            mergedBySlot.set(slotKey, {
+              ...item,
+              id: item.id || `room_${docSnap.id}_${item.day}_p${item.period}`,
+              room: docRoom
+                ? item.room && item.room.includes(docRoom)
+                  ? item.room
+                  : `ห้อง ${docRoom}${item.room ? ` (${item.room})` : ""}`
+                : item.room || "",
+            });
+          }
+        }
+      });
+    } catch (err) {
+      console.warn("Could not derive teacher schedule from room schedules:", err);
+    }
+  }
+
+  const dayOrder: Record<DayOfWeek, number> = {
+    monday: 1,
+    tuesday: 2,
+    wednesday: 3,
+    thursday: 4,
+    friday: 5,
   };
-  return generateDefaultTeacherSchedule(fallbackTeacher, classes);
+
+  return Array.from(mergedBySlot.values()).sort((a, b) => {
+    const d = (dayOrder[a.day] || 9) - (dayOrder[b.day] || 9);
+    return d !== 0 ? d : a.period - b.period;
+  });
 }
 
 /** Saves teaching timetable for a specific teacher. */
@@ -3965,6 +4668,7 @@ export async function saveTeacherSchedule(
   teacherId: string,
   items: ScheduleItem[],
   teacherName?: string,
+  schoolId?: string,
 ): Promise<void> {
   const database = requireDb();
   if (!teacherId) return;
@@ -3972,6 +4676,7 @@ export async function saveTeacherSchedule(
   await setDoc(doc(database, "teacher_schedules", teacherId), {
     teacherId,
     teacherName: teacherName || "คุณครู",
+    schoolId: schoolId || null,
     items,
     updatedAt: serverTimestamp(),
   });
@@ -3983,9 +4688,10 @@ export interface LangMindConfig {
   updatedAt?: string;
 }
 
-export async function getLangMindConfig(): Promise<LangMindConfig> {
+export async function getLangMindConfig(schoolId?: string): Promise<LangMindConfig> {
   const database = requireDb();
-  const snap = await getDoc(doc(database, "system_settings", "langmind"));
+  const docKey = schoolId ? `langmind_${schoolId}` : "langmind";
+  const snap = await getDoc(doc(database, "system_settings", docKey));
   if (snap.exists()) {
     const data = snap.data();
     return {
@@ -3997,15 +4703,74 @@ export async function getLangMindConfig(): Promise<LangMindConfig> {
   return { webhookUrl: "", enabled: true };
 }
 
-export async function saveLangMindConfig(config: LangMindConfig): Promise<void> {
+export async function saveLangMindConfig(config: LangMindConfig, schoolId?: string): Promise<void> {
   const database = requireDb();
+  const docKey = schoolId ? `langmind_${schoolId}` : "langmind";
   await setDoc(
-    doc(database, "system_settings", "langmind"),
+    doc(database, "system_settings", docKey),
     {
       ...config,
+      schoolId: schoolId || null,
       updatedAt: new Date().toISOString(),
     },
     { merge: true }
+  );
+}
+
+/**
+ * Loads the list of AI Assistant divisions configured for a specific school.
+ * Falls back to the 4 standard school administration divisions if not yet customized.
+ */
+export async function getSchoolAiAgents(schoolId?: string): Promise<SchoolAiAgent[]> {
+  const database = requireDb();
+  const docKey = schoolId ? `ai_agents_${schoolId}` : "ai_agents_default";
+  try {
+    const snap = await getDoc(doc(database, "system_settings", docKey));
+    if (snap.exists()) {
+      const data = snap.data();
+      if (Array.isArray(data.agents) && data.agents.length > 0) {
+        return data.agents.map((a: any) => ({
+          id: String(a.id || `dept_${Date.now()}`),
+          name: String(a.name || "ฝ่ายบริหารงาน"),
+          description: String(a.description || ""),
+          url: String(a.url || DEFAULT_SCHOOL_AI_AGENTS[0].url),
+          icon: String(a.icon || "fa-solid fa-robot"),
+          color: (a.color as SchoolAiAgent["color"]) || "emerald",
+          enabled: a.enabled !== false,
+        }));
+      }
+    }
+  } catch (err) {
+    console.warn("Could not load school AI agents from Firestore:", err);
+  }
+  return DEFAULT_SCHOOL_AI_AGENTS.map((a) => ({ ...a }));
+}
+
+/**
+ * Saves customized AI Assistant divisions for a specific school (editable by School Admin without Superadmin).
+ */
+export async function saveSchoolAiAgents(
+  agents: SchoolAiAgent[],
+  schoolId?: string,
+): Promise<void> {
+  const database = requireDb();
+  const docKey = schoolId ? `ai_agents_${schoolId}` : "ai_agents_default";
+  await setDoc(
+    doc(database, "system_settings", docKey),
+    {
+      schoolId: schoolId || null,
+      agents: agents.map((a) => ({
+        id: a.id,
+        name: a.name.trim(),
+        description: a.description.trim(),
+        url: a.url.trim(),
+        icon: a.icon || "fa-solid fa-robot",
+        color: a.color || "emerald",
+        enabled: a.enabled !== false,
+      })),
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true },
   );
 }
 

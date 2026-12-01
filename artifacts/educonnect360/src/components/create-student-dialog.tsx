@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { createStudentAccountByStaff } from "@/lib/firestore";
 import type { User } from "@/types";
@@ -18,6 +19,7 @@ export function CreateStudentDialog({
   defaultClassName = "",
   onSuccess,
 }: CreateStudentDialogProps) {
+  const { profile } = useAuth();
   const { toast } = useToast();
   const [studentId, setStudentId] = useState("");
   const [fullName, setFullName] = useState("");
@@ -62,6 +64,13 @@ export function CreateStudentDialog({
         className: className.trim() || undefined,
         password: passToUse,
         classIdToEnroll: classId,
+        schoolInfo: profile?.schoolId || profile?.schoolName
+          ? {
+              schoolId: profile.schoolId,
+              schoolName: profile.schoolName,
+              secArea: profile.secArea,
+            }
+          : undefined,
       });
 
       setCreatedStudent({
