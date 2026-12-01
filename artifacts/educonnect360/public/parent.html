@@ -234,7 +234,8 @@
       <div class="grid grid-cols-6 gap-1" id="tab-buttons">
         <button type="button" data-tab="attendance" class="tab-btn py-2 px-1 rounded-xl text-center transition flex flex-col items-center justify-center text-brand-700 bg-brand-50 font-bold">
           <i class="fa-solid fa-clipboard-user text-sm sm:text-base mb-0.5"></i>
-          <span class="text-[10px] sm:text-xs">เช็กชื่อ</span>
+          <span class="text-[9px] sm:text-xs leading-tight">การเข้าเรียน/ผลการเรียน</span>
+          <span id="tab-grade-fail-badge" class="hidden mt-0.5 px-1.5 rounded-full text-[9px] font-bold bg-rose-600 text-white"></span>
         </button>
         <button type="button" data-tab="assignments" class="tab-btn py-2 px-1 rounded-xl text-center transition flex flex-col items-center justify-center text-slate-500 hover:text-slate-900 font-medium">
           <i class="fa-solid fa-book-open text-sm sm:text-base mb-0.5"></i>
@@ -315,6 +316,42 @@
         <div id="attendance-history-list" class="space-y-2 max-h-80 overflow-y-auto pr-1">
           <!-- Injected via JS -->
           <p class="text-xs text-slate-400 text-center py-4">กำลังโหลดประวัติ...</p>
+        </div>
+      </div>
+
+      <!-- Academic Grades History (All Years & Semesters + 0 / ร / มส Alert) -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200 shadow-sm space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-graduation-cap text-brand-600"></i>
+              <span>ผลการเรียนทุกปีการศึกษาและภาคเรียน</span>
+            </h3>
+            <p class="text-[11px] text-slate-400 mt-0.5">
+              แสดงผลการเรียนทุกชั้นปี (ภาคเรียนที่ 1 และ 2) ตั้งแต่เข้าศึกษาในระบบ
+            </p>
+          </div>
+          <span id="grades-gpax-badge" class="hidden px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 font-mono"></span>
+        </div>
+
+        <!-- 0 / ร / มส Alert Box -->
+        <div id="grades-fail-alert" class="hidden rounded-2xl border-2 border-rose-300 bg-rose-50/90 p-3.5 space-y-2">
+          <div class="flex items-start gap-2">
+            <i class="fa-solid fa-triangle-exclamation text-rose-600 text-sm mt-0.5 shrink-0"></i>
+            <div class="min-w-0">
+              <p id="grades-fail-title" class="text-xs font-extrabold text-rose-900"></p>
+              <p id="grades-fail-desc" class="text-[11px] text-rose-800 mt-0.5 leading-relaxed"></p>
+            </div>
+          </div>
+          <div id="grades-fail-list" class="space-y-1.5 pt-1"></div>
+        </div>
+
+        <!-- Year / Grade Filter Pills -->
+        <div id="grades-year-filters" class="hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
+
+        <!-- Grades Grouped by Year -> Semester 1 & 2 -->
+        <div id="grades-history-container" class="space-y-3">
+          <p class="text-xs text-slate-400 text-center py-4">กำลังโหลดข้อมูลผลการเรียน...</p>
         </div>
       </div>
     </div>
@@ -1025,6 +1062,7 @@
     // ---------------------------------------------------------------------------
     async function loadDashboardData() {
       loadAttendanceData();
+      loadGradesData();
       loadAssignmentsData();
       loadLeaveHistory();
       renderSchedule();
@@ -1181,6 +1219,244 @@
         { date: new Date(Date.now() - 432000000).toISOString(), status: "present", subjectName: "สุขศึกษา" }
       ];
     }
+
+    // ---------------------------------------------------------------------------
+    // 1B. ACADEMIC GRADES HISTORY (All Years / Semesters + 0 / ร / มส Alert)
+    // ---------------------------------------------------------------------------
+    const GRADUATING_BASE_GRADES = new Set(["ป.6", "ม.3", "ม.6", "ปวช.3", "ปวส.2"]);
+    const THAI_GRADE_ORDER = [
+      "อ.2", "อ.3",
+      "ป.1", "ป.2", "ป.3", "ป.4", "ป.5", "ป.6",
+      "ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6",
+      "ปวช.1", "ปวช.2", "ปวช.3",
+      "ปวส.1", "ปวส.2"
+    ];
+    let cachedGradeGroups = [];
+    let selectedGradeFilterKey = "all";
+
+    function isFailingGradeVal(g) {
+      const s = String(g || "").trim();
+      return s === "0" || s === "ร" || s === "มส";
+    }
+
+    function calcWeightedGpaList(records) {
+      let weighted = 0;
+      let totalCredits = 0;
+      records.forEach(r => {
+        const g = String(r.grade || "").trim();
+        if (g === "ร" || g === "มส" || g === "") return;
+        const num = Number(g);
+        if (Number.isNaN(num)) return;
+        const cr = Number(r.credits) > 0 ? Number(r.credits) : 1;
+        weighted += num * cr;
+        totalCredits += cr;
+      });
+      return totalCredits > 0 ? (weighted / totalCredits) : null;
+    }
+
+    async function loadGradesData() {
+      const container = document.getElementById("grades-history-container");
+      const failAlert = document.getElementById("grades-fail-alert");
+      const failBadge = document.getElementById("tab-grade-fail-badge");
+      const gpaxBadge = document.getElementById("grades-gpax-badge");
+      const filtersEl = document.getElementById("grades-year-filters");
+
+      try {
+        const recordMap = new Map();
+        const queries = [];
+        if (currentBinding.studentUid) {
+          queries.push(db.collection("student_grades").where("studentId", "==", currentBinding.studentUid).get());
+        }
+        if (currentBinding.studentId) {
+          queries.push(db.collection("student_grades").where("studentId", "==", currentBinding.studentId).get());
+          queries.push(db.collection("student_grades").where("studentCode", "==", currentBinding.studentId).get());
+        }
+
+        const snaps = await Promise.all(queries.map(p => p.catch(() => null)));
+        snaps.forEach(snap => {
+          if (!snap) return;
+          snap.forEach(doc => {
+            const d = doc.data();
+            recordMap.set(doc.id, {
+              id: doc.id,
+              courseCode: d.courseCode || "",
+              courseName: d.courseName || "รายวิชา",
+              academicYear: String(d.academicYear || "ไม่ระบุปี"),
+              semester: String(d.semester || "1"),
+              gradeLevel: String(d.gradeLevel || ""),
+              credits: Number(d.credits) || 1,
+              totalScore: Number(d.totalScore) || 0,
+              grade: String(d.grade || "-")
+            });
+          });
+        });
+
+        const allRecords = Array.from(recordMap.values());
+        if (allRecords.length === 0) {
+          failAlert.classList.add("hidden");
+          failBadge.classList.add("hidden");
+          gpaxBadge.classList.add("hidden");
+          filtersEl.classList.add("hidden");
+          container.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">ยังไม่มีข้อมูลผลการเรียนในระบบ</p>`;
+          return;
+        }
+
+        // GPAX
+        const gpax = calcWeightedGpaList(allRecords);
+        if (gpax !== null) {
+          gpaxBadge.textContent = `GPAX สะสม: ${gpax.toFixed(2)}`;
+          gpaxBadge.classList.remove("hidden");
+        } else {
+          gpaxBadge.classList.add("hidden");
+        }
+
+        // 0 / ร / มส Alert
+        const failing = allRecords.filter(r => isFailingGradeVal(r.grade));
+        if (failing.length > 0) {
+          const currentGradeBase = String(currentBinding.gradeLevel || currentBinding.className || "").trim().split("/")[0];
+          const isGrad = GRADUATING_BASE_GRADES.has(currentGradeBase);
+          document.getElementById("grades-fail-title").textContent =
+            `แจ้งเตือนผลการเรียนติด "0", "ร", หรือ "มส" (${failing.length} รายการ)`;
+          document.getElementById("grades-fail-desc").textContent = isGrad
+            ? `นักเรียนอยู่ชั้นจบช่วงชั้น (${currentGradeBase}) หากยังติด 0 / ร / มส จะยังไม่ผ่านเกณฑ์จบการศึกษาและค้างในระบบจนกว่าจะแก้ไขผ่านครบทุกรายวิชา`
+            : "กรุณาติดตามให้นักเรียนติดต่อครูประจำวิชาเพื่อแก้ไขผลการเรียนที่ติดค้างให้ผ่าน";
+          document.getElementById("grades-fail-list").innerHTML = failing.map(fr => `
+            <div class="flex items-center justify-between gap-2 bg-white/90 border border-rose-200 rounded-xl px-3 py-2 text-xs">
+              <div class="min-w-0">
+                <p class="font-bold text-slate-900 truncate">${fr.courseName}</p>
+                <p class="text-[10px] text-slate-500">
+                  ${fr.gradeLevel ? `ชั้น ${fr.gradeLevel} · ` : ""}ปีการศึกษา ${fr.academicYear} ภาคเรียนที่ ${fr.semester}
+                </p>
+              </div>
+              <span class="shrink-0 px-2.5 py-0.5 rounded-lg bg-rose-600 text-white font-extrabold text-xs">
+                ติด ${fr.grade}
+              </span>
+            </div>
+          `).join("");
+          failAlert.classList.remove("hidden");
+          failBadge.textContent = `ติด ${failing.length}`;
+          failBadge.classList.remove("hidden");
+        } else {
+          failAlert.classList.add("hidden");
+          failBadge.classList.add("hidden");
+        }
+
+        // Group by academicYear + gradeBase -> semester 1 / 2
+        const groupMap = new Map();
+        allRecords.forEach(rec => {
+          const gradeBase = rec.gradeLevel.trim().split("/")[0] || "";
+          const key = `${rec.academicYear}__${gradeBase}`;
+          if (!groupMap.has(key)) {
+            groupMap.set(key, {
+              key,
+              academicYear: rec.academicYear,
+              gradeBase,
+              label: gradeBase ? `${gradeBase} (ปีการศึกษา ${rec.academicYear})` : `ปีการศึกษา ${rec.academicYear}`,
+              semesters: new Map()
+            });
+          }
+          const grp = groupMap.get(key);
+          const sem = rec.semester || "1";
+          if (!grp.semesters.has(sem)) grp.semesters.set(sem, []);
+          grp.semesters.get(sem).push(rec);
+        });
+
+        cachedGradeGroups = Array.from(groupMap.values())
+          .sort((a, b) => {
+            const yc = b.academicYear.localeCompare(a.academicYear, "th");
+            if (yc !== 0) return yc;
+            const ia = THAI_GRADE_ORDER.indexOf(a.gradeBase);
+            const ib = THAI_GRADE_ORDER.indexOf(b.gradeBase);
+            if (ia !== -1 && ib !== -1) return ib - ia;
+            return b.gradeBase.localeCompare(a.gradeBase, "th");
+          })
+          .map(grp => ({
+            ...grp,
+            semesterList: Array.from(grp.semesters.entries())
+              .sort(([s1], [s2]) => s1.localeCompare(s2, "th"))
+              .map(([semester, records]) => ({
+                semester,
+                records,
+                gpa: calcWeightedGpaList(records),
+                failingCount: records.filter(r => isFailingGradeVal(r.grade)).length
+              }))
+          }));
+
+        selectedGradeFilterKey = "all";
+        renderGradesSection();
+      } catch (err) {
+        console.error("Load grades failed:", err);
+        container.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">ไม่สามารถโหลดผลการเรียนได้ในขณะนี้</p>`;
+      }
+    }
+
+    function renderGradesSection() {
+      const filtersEl = document.getElementById("grades-year-filters");
+      const container = document.getElementById("grades-history-container");
+
+      filtersEl.classList.remove("hidden");
+      filtersEl.innerHTML = [
+        `<button type="button" onclick="window.__selectGradeYearFilter('all')" class="px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition ${
+          selectedGradeFilterKey === "all" ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-600"
+        }">ทุกปีการศึกษา (${cachedGradeGroups.length} ปี)</button>`,
+        ...cachedGradeGroups.map(yg =>
+          `<button type="button" onclick="window.__selectGradeYearFilter('${yg.key.replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition ${
+            selectedGradeFilterKey === yg.key ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-600"
+          }">${yg.label}</button>`
+        )
+      ].join("");
+
+      const visibleGroups = cachedGradeGroups.filter(
+        yg => selectedGradeFilterKey === "all" || yg.key === selectedGradeFilterKey
+      );
+
+      container.innerHTML = visibleGroups.map(yg => `
+        <div class="rounded-2xl border border-slate-200 bg-slate-50/50 overflow-hidden">
+          <div class="px-3.5 py-2 bg-slate-100/90 border-b border-slate-200 flex items-center justify-between">
+            <span class="text-xs font-extrabold text-slate-800">
+              <i class="fa-solid fa-school text-brand-600 mr-1.5"></i>${yg.label}
+            </span>
+            <span class="text-[11px] text-slate-500">${yg.semesterList.length} ภาคเรียน</span>
+          </div>
+          <div class="divide-y divide-slate-200">
+            ${yg.semesterList.map(sem => `
+              <div class="p-3 bg-white space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-bold text-slate-800">ภาคเรียนที่ ${sem.semester} / ${yg.academicYear}</span>
+                  <div class="flex items-center gap-1.5">
+                    ${sem.failingCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[10px]">ติด 0/ร/มส ${sem.failingCount} วิชา</span>` : ""}
+                    ${sem.gpa !== null ? `<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono font-bold text-[11px]">GPA: ${sem.gpa.toFixed(2)}</span>` : ""}
+                  </div>
+                </div>
+                <div class="divide-y divide-slate-100 text-xs">
+                  ${sem.records.map(rec => {
+                    const failed = isFailingGradeVal(rec.grade);
+                    return `
+                      <div class="py-2 flex items-center justify-between gap-2">
+                        <div class="min-w-0 flex-1 pr-2">
+                          <p class="font-semibold text-slate-900 truncate">${rec.courseCode ? rec.courseCode + " " : ""}${rec.courseName}</p>
+                          <p class="text-[11px] text-slate-400">${rec.credits} หน่วยกิต &middot; คะแนนรวม ${rec.totalScore}/100</p>
+                        </div>
+                        <span class="shrink-0 inline-block px-2.5 py-1 rounded-xl font-bold text-xs border ${
+                          failed
+                            ? "bg-rose-600 text-white border-rose-700"
+                            : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                        }">${failed ? `ติด ${rec.grade}` : `เกรด ${rec.grade}`}</span>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    window.__selectGradeYearFilter = function(key) {
+      selectedGradeFilterKey = key;
+      renderGradesSection();
+    };
 
     // ---------------------------------------------------------------------------
     // 2. ASSIGNMENTS TAB
