@@ -42,9 +42,18 @@ import { SchoolAiAgentsManager } from "@/components/school-ai-agents-manager";
 import { SchoolDriveSettingsCard } from "@/components/school-drive-settings-card";
 import { AdminSubstituteAlertsCard } from "@/components/admin-substitute-alerts-card";
 import { AdminGradesPromotionTab } from "@/components/admin-grades-promotion-tab";
+import { DevDashboard } from "@/components/dev-dashboard";
 import { useThemeToggle } from "@/components/teacher-nav";
 
 export default function AdminDashboard() {
+  const { profile } = useAuth();
+  if (profile?.role === "dev") {
+    return <DevDashboard />;
+  }
+  return <SchoolAdminDashboard />;
+}
+
+function SchoolAdminDashboard() {
   const { profile, firebaseUser, logout } = useAuth();
   const { toast } = useToast();
   const { isDark, toggleTheme } = useThemeToggle();

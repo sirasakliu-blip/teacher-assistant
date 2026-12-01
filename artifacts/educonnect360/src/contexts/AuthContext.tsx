@@ -17,7 +17,7 @@ import {
   updatePassword,
   type User as FirebaseUser,
 } from "firebase/auth";
-import { doc, getDoc, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "@/lib/firebase";
 import {
   buildSchoolId,
@@ -297,25 +297,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("รหัสนี้เป็นรหัสลงทะเบียนสำหรับครู ไม่สามารถใช้ลงทะเบียนผู้ดูแลระบบได้ กรุณาติดต่อผู้ดูแลระบบ");
     }
 
-    const MASTER_KEYS = ["ADMIN2026", "EDUCONNECT-ADMIN", "ADMIN-360", "ADM-0000", "0000", "ADMIN"];
-    let authorized = MASTER_KEYS.includes(cleanKey);
+    let authorized = false;
+    let inviteRefToConsume: ReturnType<typeof doc> | null = null;
 
-    if (!authorized) {
-      const isWhitelisted = await checkAdminWhitelist(cleanEmail);
-      if (isWhitelisted) authorized = true;
-    }
+    const isWhitelisted = await checkAdminWhitelist(cleanEmail);
+    if (isWhitelisted) authorized = true;
 
     if (!authorized && cleanKey) {
       const inviteRef = doc(db, "admin_invites", cleanKey);
       const inviteSnap = await getDoc(inviteRef);
       if (inviteSnap.exists() && inviteSnap.data()?.isUsed !== true) {
         authorized = true;
-        await setDoc(inviteRef, { isUsed: true, usedByUid: "", usedByName: displayName, usedAt: serverTimestamp() }, { merge: true });
+        inviteRefToConsume = inviteRef;
       }
     }
 
     if (!authorized) {
-      throw new Error("รหัสความปลอดภัยผู้ดูแลระบบ (Admin Security Key) ไม่ถูกต้อง");
+      throw new Error("รหัสสมัครผู้ดูแลระบบ (ADM-...) ไม่ถูกต้องหรือถูกใช้งานแล้ว กรุณาขอรหัสจากผู้พัฒนา (Dev)");
     }
 
     if (!schoolInfo?.schoolName?.trim() || !schoolInfo?.province?.trim() || !schoolInfo?.district?.trim() || !schoolInfo?.subDistrict?.trim()) {
@@ -323,6 +321,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const schoolId = await ensureSchoolRecord(schoolInfo);
+
+    // Strictly enforce 1 Admin per school
+    const existingAdminSnap = await getDocs(
+      query(
+        collection(db, "users"),
+        where("schoolId", "==", schoolId),
+        where("role", "==", "admin"),
+      ),
+    );
+    if (!existingAdminSnap.empty) {
+      throw new Error(
+        `สถานศึกษา "${schoolInfo.schoolName.trim()}" มีบัญชีผู้ดูแลระบบ (Admin) ครบ 1 บัญชีแล้ว (จำกัดโรงเรียนละ 1 แอดมินเท่านั้น) กรุณาติดต่อผู้พัฒนา (Dev) หากต้องการเปลี่ยนผู้ดูแลระบบ`,
+      );
+    }
+
     const dupCheck = await checkTeacherNameDuplicate(displayName, schoolId);
     if (dupCheck.isDuplicate) {
       throw new Error(
@@ -332,6 +345,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const credential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
     await updateProfile(credential.user, { displayName });
+    if (inviteRefToConsume) {
+      await setDoc(
+        inviteRefToConsume,
+        { isUsed: true, usedByUid: credential.user.uid, usedByName: displayName, usedAt: serverTimestamp() },
+        { merge: true },
+      );
+    }
     if (!credential.user.emailVerified) {
       sendEmailVerification(credential.user).catch((err) =>
         console.warn("Could not send admin verification email:", err),
@@ -386,26 +406,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("รหัสนี้เป็นรหัสลงทะเบียนสำหรับครู ไม่สามารถใช้ลงทะเบียนผู้ดูแลระบบได้ กรุณาติดต่อผู้ดูแลระบบ");
     }
 
-    // Check valid master security keys, whitelisted email, or admin invite code
-    const MASTER_KEYS = ["ADMIN2026", "EDUCONNECT-ADMIN", "ADMIN-360", "ADM-0000", "0000", "ADMIN"];
-    let authorized = MASTER_KEYS.includes(cleanKey);
+    // Check valid whitelisted email or ADM- invite code issued by Dev
+    let authorized = false;
+    let inviteRefToConsume: ReturnType<typeof doc> | null = null;
 
-    if (!authorized) {
-      const isWhitelisted = await checkAdminWhitelist(cleanEmail);
-      if (isWhitelisted) authorized = true;
-    }
+    const isWhitelisted = await checkAdminWhitelist(cleanEmail);
+    if (isWhitelisted) authorized = true;
 
     if (!authorized && cleanKey) {
       const inviteRef = doc(db, "admin_invites", cleanKey);
       const inviteSnap = await getDoc(inviteRef);
       if (inviteSnap.exists() && inviteSnap.data()?.isUsed !== true) {
         authorized = true;
-        await setDoc(inviteRef, { isUsed: true, usedByUid: user.uid, usedByName: displayName, usedAt: serverTimestamp() }, { merge: true });
+        inviteRefToConsume = inviteRef;
       }
     }
 
     if (!authorized) {
-      throw new Error("รหัสความปลอดภัยผู้ดูแลระบบ (Admin Security Key) ไม่ถูกต้อง");
+      throw new Error("รหัสสมัครผู้ดูแลระบบ (ADM-...) ไม่ถูกต้องหรือถูกใช้งานแล้ว กรุณาขอรหัสจากผู้พัฒนา (Dev)");
     }
 
     if (!schoolInfo?.schoolName?.trim() || !schoolInfo?.province?.trim() || !schoolInfo?.district?.trim() || !schoolInfo?.subDistrict?.trim()) {
@@ -413,10 +431,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const schoolId = await ensureSchoolRecord(schoolInfo, user.uid);
+
+    // Strictly enforce 1 Admin per school
+    const existingAdminSnap = await getDocs(
+      query(
+        collection(db, "users"),
+        where("schoolId", "==", schoolId),
+        where("role", "==", "admin"),
+      ),
+    );
+    const otherAdminExists = existingAdminSnap.docs.some((d) => d.id !== user.uid);
+    if (otherAdminExists) {
+      throw new Error(
+        `สถานศึกษา "${schoolInfo.schoolName.trim()}" มีบัญชีผู้ดูแลระบบ (Admin) ครบ 1 บัญชีแล้ว (จำกัดโรงเรียนละ 1 แอดมินเท่านั้น) กรุณาติดต่อผู้พัฒนา (Dev) หากต้องการเปลี่ยนผู้ดูแลระบบ`,
+      );
+    }
+
     const dupCheck = await checkTeacherNameDuplicate(displayName, schoolId);
     if (dupCheck.isDuplicate) {
       throw new Error(
         `ในโรงเรียน ${schoolInfo.schoolName.trim()} (ต.${schoolInfo.subDistrict.trim()} อ.${schoolInfo.district.trim()} จ.${schoolInfo.province.trim()}) มีบุคลากรชื่อ "${dupCheck.existingName}" ลงทะเบียนไว้แล้ว ไม่สามารถใช้ชื่อซ้ำกันได้`
+      );
+    }
+
+    if (inviteRefToConsume) {
+      await setDoc(
+        inviteRefToConsume,
+        { isUsed: true, usedByUid: user.uid, usedByName: displayName, usedAt: serverTimestamp() },
+        { merge: true },
       );
     }
 
