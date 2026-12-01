@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { createClass } from "@/lib/firestore";
@@ -10,6 +10,7 @@ interface CreateClassModalProps {
   onClose: () => void;
   onSuccess?: () => void;
   defaultGrade?: string;
+  defaultTeacher?: { id: string; name: string } | null;
 }
 
 export function CreateClassModal({
@@ -17,6 +18,7 @@ export function CreateClassModal({
   onClose,
   onSuccess,
   defaultGrade = "ม.2/1",
+  defaultTeacher = null,
 }: CreateClassModalProps) {
   const { profile, firebaseUser } = useAuth();
   const { toast } = useToast();
@@ -25,6 +27,12 @@ export function CreateClassModal({
   const [gradeLevel, setGradeLevel] = useState(defaultGrade);
   const [cover, setCover] = useState<ClassCover>("emerald");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setGradeLevel(defaultGrade || "ม.2/1");
+    }
+  }, [open, defaultGrade]);
 
   if (!open) return null;
 
@@ -35,8 +43,8 @@ export function CreateClassModal({
       return;
     }
 
-    const teacherId = profile?.id || profile?.uid || firebaseUser?.uid;
-    const teacherName = profile?.displayName || profile?.fullName || "คุณครูผู้สอน";
+    const teacherId = defaultTeacher?.id || profile?.id || profile?.uid || firebaseUser?.uid;
+    const teacherName = defaultTeacher?.name || profile?.displayName || profile?.fullName || "คุณครูผู้สอน";
 
     if (!teacherId) {
       toast({ variant: "destructive", title: "ไม่พบบัญชีผู้ใช้", description: "กรุณาลองเข้าสู่ระบบใหม่อีกครั้ง" });
@@ -92,7 +100,11 @@ export function CreateClassModal({
             </div>
             <div>
               <h2 className="text-lg font-bold text-foreground">สร้างห้องเรียนใหม่</h2>
-              <p className="text-xs text-muted-foreground">สร้างห้องเรียนสำหรับเช็คชื่อ มอบหมายงาน และใบลา</p>
+              <p className="text-xs text-muted-foreground">
+                {defaultTeacher
+                  ? `สร้างห้องเรียนมอบหมายให้คุณครู: ${defaultTeacher.name}`
+                  : "สร้างห้องเรียนสำหรับเช็คชื่อ มอบหมายงาน และใบลา"}
+              </p>
             </div>
           </div>
           <button

@@ -48,6 +48,16 @@ export default function AdminDashboard() {
   const [loadingLangmind, setLoadingLangmind] = useState(false);
   const [savingLangmind, setSavingLangmind] = useState(false);
 
+  // Tab: Classes grouped by teacher UI state
+  const [classSearch, setClassSearch] = useState("");
+  const [selectedClassTeacherId, setSelectedClassTeacherId] = useState<string>("all");
+  const [collapsedTeacherIds, setCollapsedTeacherIds] = useState<Record<string, boolean>>({});
+  const [createClassForTeacher, setCreateClassForTeacher] = useState<{
+    id: string;
+    name: string;
+    defaultGrade?: string;
+  } | null>(null);
+
   // Tab 1: Teacher Invites state
   const [invites, setInvites] = useState<TeacherInvite[]>([]);
   const [loadingInvites, setLoadingInvites] = useState(true);
@@ -2003,184 +2013,466 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* TAB 6: CLASSES & HOMEROOM ADVISORS */}
-        {activeTab === "classes" && (
-          <div className="space-y-6 animate-fade-in">
-            {/* Header Card */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-sm">
-                      <i className="fa-solid fa-chalkboard-user" />
-                    </span>
-                    จัดการห้องเรียนและครูที่ปรึกษาประจำห้อง ({schoolClasses.length} ห้อง)
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-1">
-                    จัดสรรครูที่ปรึกษาสำหรับแต่ละห้องเรียน และรวมห้องเรียนที่ซ้ำซ้อนเพื่อให้ข้อมูลไม่ซ้ำกัน
-                  </p>
+        {/* TAB 6: CLASSES & HOMEROOM ADVISORS (GROUPED BY TEACHER) */}
+        {activeTab === "classes" && (() => {
+          const teacherUsers = users
+            .filter((u) => u.role === "teacher" || u.role === "admin")
+            .sort((a, b) =>
+              (a.fullName || a.displayName || "").localeCompare(b.fullName || b.displayName || "", "th"),
+            );
+
+          const searchQ = classSearch.trim().toLowerCase();
+
+          // Build teacher groups map
+          const groupsMap = new Map<
+            string,
+            {
+              key: string;
+              teacherId: string;
+              teacherName: string;
+              advisorRoom?: string;
+              role?: string;
+              isUnassigned?: boolean;
+              classes: Class[];
+            }
+          >();
+
+          for (const t of teacherUsers) {
+            const tid = t.id || t.uid;
+            groupsMap.set(tid, {
+              key: tid,
+              teacherId: tid,
+              teacherName: t.fullName || t.displayName || t.email || "คุณครู",
+              advisorRoom: t.advisorRoom || t.gradeLevel || undefined,
+              role: t.role,
+              classes: [],
+            });
+          }
+
+          const unassignedClasses: Class[] = [];
+
+          for (const cls of schoolClasses) {
+            if (!cls.teacherId || cls.teacherId === "unassigned") {
+              unassignedClasses.push(cls);
+              continue;
+            }
+            const existing = groupsMap.get(cls.teacherId);
+            if (existing) {
+              existing.classes.push(cls);
+            } else {
+              groupsMap.set(cls.teacherId, {
+                key: cls.teacherId,
+                teacherId: cls.teacherId,
+                teacherName: cls.teacherName || cls.teacherId,
+                classes: [cls],
+              });
+            }
+          }
+
+          const allGroups = [
+            ...(unassignedClasses.length > 0
+              ? [
+                  {
+                    key: "unassigned",
+                    teacherId: "unassigned",
+                    teacherName: "ยังไม่ระบุครูผู้สอน / ครูที่ปรึกษา",
+                    isUnassigned: true,
+                    classes: unassignedClasses,
+                  },
+                ]
+              : []),
+            ...Array.from(groupsMap.values()).sort((a, b) => {
+              // Teachers who have classes appear first, then alphabetical
+              if (b.classes.length !== a.classes.length) {
+                return b.classes.length - a.classes.length;
+              }
+              return a.teacherName.localeCompare(b.teacherName, "th");
+            }),
+          ];
+
+          const visibleGroups = allGroups
+            .filter((g) => selectedClassTeacherId === "all" || g.key === selectedClassTeacherId)
+            .map((g) => {
+              if (!searchQ) return g;
+              const teacherMatches =
+                g.teacherName.toLowerCase().includes(searchQ) ||
+                (g.advisorRoom || "").toLowerCase().includes(searchQ);
+              if (teacherMatches) return g;
+              const matchedClasses = g.classes.filter(
+                (c) =>
+                  (c.name || "").toLowerCase().includes(searchQ) ||
+                  (c.gradeLevel || "").toLowerCase().includes(searchQ) ||
+                  (c.joinCode || "").toLowerCase().includes(searchQ),
+              );
+              return { ...g, classes: matchedClasses };
+            })
+            .filter((g) => {
+              if (!searchQ) return true;
+              const teacherMatches =
+                g.teacherName.toLowerCase().includes(searchQ) ||
+                (g.advisorRoom || "").toLowerCase().includes(searchQ);
+              return teacherMatches || g.classes.length > 0;
+            });
+
+          return (
+            <div className="space-y-5 animate-fade-in">
+              {/* Header Card */}
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-4">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                      <span className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-sm">
+                        <i className="fa-solid fa-chalkboard-user" />
+                      </span>
+                      จัดการห้องเรียนแยกตามรายชื่อครู ({schoolClasses.length} ห้อง &middot; {teacherUsers.length} ครู)
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      จัดหมวดหมู่ห้องเรียนตามคุณครูผู้รับผิดชอบ เพื่อเพิ่มห้อง ย้ายผู้สอน หรือตรวจสถานะได้สะดวก
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDeduplicateClasses}
+                      disabled={deduplicating}
+                      className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      title="ตรวจสอบ รวมห้องเรียนที่ซ้ำซ้อน และลบห้องว่างที่ไม่มีนักเรียน"
+                    >
+                      {deduplicating ? (
+                        <>
+                          <i className="fa-solid fa-circle-notch fa-spin text-xs" /> กำลังตรวจสอบ...
+                        </>
+                      ) : (
+                        <>
+                          <i className="fa-solid fa-broom text-xs" /> รวมห้อง &amp; ล้างข้อมูลซ้ำซ้อน
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreateClassForTeacher(null);
+                        setShowCreateClassModal(true);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <i className="fa-solid fa-plus text-xs" /> สร้างห้องเรียนใหม่
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        loadSchoolClasses();
+                        loadUsersAndTokens();
+                      }}
+                      className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold transition cursor-pointer"
+                      title="รีเฟรช"
+                    >
+                      <i className="fa-solid fa-arrows-rotate" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleDeduplicateClasses}
-                    disabled={deduplicating}
-                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    title="ตรวจสอบ รวมห้องเรียนที่ซ้ำซ้อน และลบห้องว่างที่ไม่มีนักเรียน"
-                  >
-                    {deduplicating ? (
-                      <>
-                        <i className="fa-solid fa-circle-notch fa-spin text-xs" /> กำลังตรวจสอบ...
-                      </>
-                    ) : (
-                      <>
-                        <i className="fa-solid fa-broom text-xs" /> รวมห้อง &amp; ล้างข้อมูลซ้ำซ้อน
-                      </>
-                    )}
-                  </button>
+                {/* Search & Quick Teacher Filter Pills */}
+                <div className="pt-3 border-t border-slate-100 space-y-3">
+                  <div className="relative max-w-md">
+                    <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                    <input
+                      type="text"
+                      value={classSearch}
+                      onChange={(e) => setClassSearch(e.target.value)}
+                      placeholder="ค้นหาชื่อครู ชื่อวิชา ระดับชั้น หรือรหัสเข้าห้อง..."
+                      className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateClassModal(true)}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <i className="fa-solid fa-plus text-xs" /> สร้างห้องเรียนใหม่
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={loadSchoolClasses}
-                    className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold transition cursor-pointer"
-                    title="รีเฟรช"
-                  >
-                    <i className="fa-solid fa-arrows-rotate" />
-                  </button>
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedClassTeacherId("all")}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer border ${
+                        selectedClassTeacherId === "all"
+                          ? "bg-emerald-600 text-white border-emerald-600"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      ครูทั้งหมด ({allGroups.length})
+                    </button>
+                    {allGroups.map((g) => (
+                      <button
+                        key={g.key}
+                        type="button"
+                        onClick={() => setSelectedClassTeacherId(g.key)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer border inline-flex items-center gap-1.5 ${
+                          selectedClassTeacherId === g.key
+                            ? g.isUnassigned
+                              ? "bg-amber-600 text-white border-amber-600"
+                              : "bg-emerald-600 text-white border-emerald-600"
+                            : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        <span>{g.teacherName}</span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+                            selectedClassTeacherId === g.key
+                              ? "bg-white/20 text-white"
+                              : "bg-slate-200/80 text-slate-600"
+                          }`}
+                        >
+                          {g.classes.length}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Classes Table */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+              {/* Teacher-Grouped Class Cards */}
               {loadingSchoolClasses ? (
-                <div className="text-center py-16 text-slate-400 text-sm">
+                <div className="bg-white rounded-2xl border border-slate-200/80 text-center py-16 text-slate-400 text-sm">
                   <i className="fa-solid fa-circle-notch fa-spin text-emerald-600 text-xl mb-2" />
-                  <p>กำลังโหลดรายชื่อห้องเรียน...</p>
+                  <p>กำลังโหลดรายชื่อห้องเรียนแยกตามครู...</p>
                 </div>
-              ) : schoolClasses.length === 0 ? (
-                <div className="text-center py-16 text-slate-400">
+              ) : visibleGroups.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200/80 text-center py-16 text-slate-400">
                   <i className="fa-solid fa-chalkboard text-3xl opacity-30 mb-2" />
-                  <p className="text-sm">ยังไม่มีห้องเรียนในระบบ</p>
-                  <p className="text-xs mt-1">สามารถสร้างห้องเรียนใหม่ หรือนำเข้าไฟล์ Excel นักเรียน</p>
+                  <p className="text-sm font-semibold text-slate-600">ไม่พบห้องเรียนหรือรายชื่อครูที่ตรงกับการค้นหา</p>
+                  <p className="text-xs mt-1">ลองล้างคำค้นหา หรือกดปุ่ม &ldquo;สร้างห้องเรียนใหม่&rdquo; ด้านบน</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-50 text-xs font-semibold text-slate-500 border-b border-slate-200">
-                      <tr>
-                        <th className="py-3 px-4 w-12 text-center">#</th>
-                        <th className="py-3 px-4">ระดับชั้น</th>
-                        <th className="py-3 px-4">ชื่อห้องเรียน</th>
-                        <th className="py-3 px-4 text-center">รหัสเข้าห้อง</th>
-                        <th className="py-3 px-4 text-center">จำนวนนักเรียน</th>
-                        <th className="py-3 px-4">ครูที่ปรึกษา / ครูผู้สอน</th>
-                        <th className="py-3 px-4 text-center">มอบหมายครูที่ปรึกษา</th>
-                        <th className="py-3 px-4 text-right">การจัดการ</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {schoolClasses.map((cls, idx) => {
-                        const teacherUsers = users.filter((u) => u.role === "teacher" || u.role === "admin");
-                        const currentTeacher = teacherUsers.find((u) => (u.id || u.uid) === cls.teacherId);
-                        const isAssigning = assigningAdvisorId === cls.id;
+                <div className="space-y-4">
+                  {visibleGroups.map((group) => {
+                    const isCollapsed = Boolean(collapsedTeacherIds[group.key]);
+                    const totalStudentsInGroup = group.classes.reduce(
+                      (sum, c) => sum + (c.studentIds?.length || 0),
+                      0,
+                    );
 
-                        return (
-                          <tr key={cls.id} className="hover:bg-slate-50/60 transition">
-                            <td className="py-3.5 px-4 text-center text-xs text-slate-400 font-mono">
-                              {idx + 1}
-                            </td>
-                            <td className="py-3.5 px-4 font-semibold text-slate-800">
-                              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                {cls.gradeLevel || "-"}
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-4 font-medium text-slate-800">
-                              {cls.name}
-                            </td>
-                            <td className="py-3.5 px-4 text-center font-mono text-xs text-slate-500">
-                              {cls.joinCode}
-                            </td>
-                            <td className="py-3.5 px-4 text-center">
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
-                                <i className="fa-solid fa-users text-[10px]" />
-                                {cls.studentIds?.length || 0} คน
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-4">
-                              {cls.teacherId && cls.teacherId !== "unassigned" ? (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200">
-                                  <i className="fa-solid fa-chalkboard-user text-teal-600" />
-                                  {cls.teacherName || currentTeacher?.fullName || currentTeacher?.displayName || cls.teacherId}
-                                </span>
-                              ) : (
-                                <span className="text-xs text-amber-600 font-medium flex items-center gap-1">
-                                  <i className="fa-solid fa-triangle-exclamation" /> ยังไม่ระบุ
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3.5 px-4 text-center">
-                              <div className="inline-flex items-center gap-1.5">
-                                <select
-                                  disabled={isAssigning}
-                                  value={cls.teacherId || "unassigned"}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    if (val === "unassigned") {
-                                      handleAssignAdvisor(cls.id, null);
-                                    } else {
-                                      const foundTeacher = teacherUsers.find((u) => (u.id || u.uid) === val);
-                                      if (foundTeacher) handleAssignAdvisor(cls.id, foundTeacher);
-                                    }
-                                  }}
-                                  className="text-xs px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer disabled:opacity-50"
-                                >
-                                  <option value="unassigned">-- ยังไม่ระบุ --</option>
-                                  {teacherUsers.map((t) => (
-                                    <option key={t.id || t.uid} value={t.id || t.uid}>
-                                      {t.fullName || t.displayName || t.email} {t.advisorRoom ? `(${t.advisorRoom})` : ""}
-                                    </option>
-                                  ))}
-                                </select>
-                                {isAssigning && (
-                                  <i className="fa-solid fa-circle-notch fa-spin text-xs text-emerald-600" />
+                    return (
+                      <div
+                        key={group.key}
+                        className={`bg-white rounded-2xl border shadow-sm overflow-hidden ${
+                          group.isUnassigned ? "border-amber-300" : "border-slate-200/80"
+                        }`}
+                      >
+                        {/* Teacher Group Header */}
+                        <div
+                          className={`px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b ${
+                            group.isUnassigned
+                              ? "bg-amber-50/70 border-amber-200"
+                              : "bg-slate-50/80 border-slate-200/80"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollapsedTeacherIds((prev) => ({
+                                ...prev,
+                                [group.key]: !prev[group.key],
+                              }))
+                            }
+                            className="flex items-center gap-3 text-left cursor-pointer min-w-0"
+                          >
+                            <span
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-sm ${
+                                group.isUnassigned
+                                  ? "bg-amber-100 text-amber-700"
+                                  : "bg-emerald-100 text-emerald-700"
+                              }`}
+                            >
+                              <i
+                                className={`fa-solid ${
+                                  group.isUnassigned ? "fa-triangle-exclamation" : "fa-chalkboard-user"
+                                }`}
+                              />
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h3 className="font-bold text-slate-900 text-sm truncate">
+                                  {group.teacherName}
+                                </h3>
+                                {group.advisorRoom && (
+                                  <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+                                    ที่ปรึกษา {group.advisorRoom}
+                                  </span>
                                 )}
+                                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-200/70 text-slate-700">
+                                  {group.classes.length} ห้องเรียน
+                                </span>
+                                <span className="text-[11px] text-slate-500">
+                                  ({totalStudentsInGroup} ที่นั่งนักเรียน)
+                                </span>
                               </div>
-                            </td>
-                            <td className="py-3.5 px-4 text-right">
+                            </div>
+                          </button>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {!group.isUnassigned && (
                               <button
                                 type="button"
-                                disabled={deletingClassId === cls.id}
-                                onClick={() => handleDeleteSchoolClass(cls.id, cls.name)}
-                                className="px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-semibold transition cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
-                                title="ลบห้องเรียนนี้"
+                                onClick={() => {
+                                  setCreateClassForTeacher({
+                                    id: group.teacherId,
+                                    name: group.teacherName,
+                                    defaultGrade: group.advisorRoom || "ม.2/1",
+                                  });
+                                  setShowCreateClassModal(true);
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer"
                               >
-                                {deletingClassId === cls.id ? (
-                                  <i className="fa-solid fa-circle-notch fa-spin text-xs" />
-                                ) : (
-                                  <i className="fa-solid fa-trash-can text-xs" />
-                                )}
+                                <i className="fa-solid fa-plus text-[10px]" />
+                                <span>เพิ่มห้องให้ครูท่านนี้</span>
                               </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCollapsedTeacherIds((prev) => ({
+                                  ...prev,
+                                  [group.key]: !prev[group.key],
+                                }))
+                              }
+                              className="w-8 h-8 rounded-lg hover:bg-slate-200/60 text-slate-500 inline-flex items-center justify-center transition cursor-pointer"
+                              aria-label={isCollapsed ? "ขยายรายการห้องเรียน" : "ย่อรายการห้องเรียน"}
+                            >
+                              <i className={`fa-solid fa-chevron-${isCollapsed ? "down" : "up"} text-xs`} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Teacher's Classes Table */}
+                        {!isCollapsed && (
+                          group.classes.length === 0 ? (
+                            <div className="px-5 py-6 text-center text-xs text-slate-400">
+                              คุณครูท่านนี้ยังไม่มีห้องเรียนในระบบ — กดปุ่ม <strong>&ldquo;เพิ่มห้องให้ครูท่านนี้&rdquo;</strong> ด้านบนเพื่อสร้างห้องเรียนได้เลย
+                            </div>
+                          ) : (
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left text-sm">
+                                <thead className="bg-slate-50/50 text-xs font-semibold text-slate-500 border-b border-slate-100">
+                                  <tr>
+                                    <th className="py-2.5 px-4 w-10 text-center">#</th>
+                                    <th className="py-2.5 px-4">ระดับชั้น</th>
+                                    <th className="py-2.5 px-4">ชื่อวิชา / ห้องเรียน</th>
+                                    <th className="py-2.5 px-4 text-center">รหัสเข้าห้อง</th>
+                                    <th className="py-2.5 px-4 text-center">นักเรียน</th>
+                                    <th className="py-2.5 px-4 text-center">ย้าย / มอบหมายครู</th>
+                                    <th className="py-2.5 px-4 text-right">การจัดการ</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {group.classes.map((cls, idx) => {
+                                    const isAssigning = assigningAdvisorId === cls.id;
+                                    return (
+                                      <tr key={cls.id} className="hover:bg-slate-50/60 transition">
+                                        <td className="py-3 px-4 text-center text-xs text-slate-400 font-mono">
+                                          {idx + 1}
+                                        </td>
+                                        <td className="py-3 px-4 font-semibold text-slate-800">
+                                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                            {cls.gradeLevel || "-"}
+                                          </span>
+                                        </td>
+                                        <td className="py-3 px-4">
+                                          <div className="flex items-center gap-2 flex-wrap">
+                                            <Link
+                                              href={`/teacher/classes/${cls.id}`}
+                                              className="font-semibold text-slate-800 hover:text-emerald-700 hover:underline"
+                                            >
+                                              {cls.name}
+                                            </Link>
+                                            {cls.lineGroupId && cls.lineNotifyEnabled !== false && (
+                                              <span
+                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                                title={cls.lineGroupName || cls.lineGroupId}
+                                              >
+                                                <i className="fa-brands fa-line" /> LINE
+                                              </span>
+                                            )}
+                                          </div>
+                                        </td>
+                                        <td className="py-3 px-4 text-center font-mono text-xs text-slate-500">
+                                          {cls.joinCode}
+                                        </td>
+                                        <td className="py-3 px-4 text-center">
+                                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                                            <i className="fa-solid fa-users text-[10px]" />
+                                            {cls.studentIds?.length || 0} คน
+                                          </span>
+                                        </td>
+                                        <td className="py-3 px-4 text-center">
+                                          <div className="inline-flex items-center gap-1.5">
+                                            <select
+                                              disabled={isAssigning}
+                                              value={cls.teacherId || "unassigned"}
+                                              onChange={(e) => {
+                                                const val = e.target.value;
+                                                if (val === "unassigned") {
+                                                  handleAssignAdvisor(cls.id, null);
+                                                } else {
+                                                  const foundTeacher = teacherUsers.find(
+                                                    (u) => (u.id || u.uid) === val,
+                                                  );
+                                                  if (foundTeacher) handleAssignAdvisor(cls.id, foundTeacher);
+                                                }
+                                              }}
+                                              className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer disabled:opacity-50"
+                                            >
+                                              <option value="unassigned">-- ยังไม่ระบุ --</option>
+                                              {teacherUsers.map((t) => (
+                                                <option key={t.id || t.uid} value={t.id || t.uid}>
+                                                  {t.fullName || t.displayName || t.email}{" "}
+                                                  {t.advisorRoom ? `(${t.advisorRoom})` : ""}
+                                                </option>
+                                              ))}
+                                            </select>
+                                            {isAssigning && (
+                                              <i className="fa-solid fa-circle-notch fa-spin text-xs text-emerald-600" />
+                                            )}
+                                          </div>
+                                        </td>
+                                        <td className="py-3 px-4 text-right">
+                                          <div className="inline-flex items-center gap-1">
+                                            <Link
+                                              href={`/teacher/classes/${cls.id}`}
+                                              className="px-2.5 py-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 text-xs font-semibold transition inline-flex items-center gap-1"
+                                              title="เข้าจัดการห้องเรียนนี้"
+                                            >
+                                              <i className="fa-solid fa-arrow-up-right-from-square text-[11px]" />
+                                            </Link>
+                                            <button
+                                              type="button"
+                                              disabled={deletingClassId === cls.id}
+                                              onClick={() => handleDeleteSchoolClass(cls.id, cls.name)}
+                                              className="px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 text-xs font-semibold transition cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+                                              title="ลบห้องเรียนนี้"
+                                            >
+                                              {deletingClassId === cls.id ? (
+                                                <i className="fa-solid fa-circle-notch fa-spin text-xs" />
+                                              ) : (
+                                                <i className="fa-solid fa-trash-can text-xs" />
+                                              )}
+                                            </button>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* TAB 7: SCHOOL AI DIVISIONS & LANGMIND LINE INTEGRATION */}
         {activeTab === "langmind" && (
@@ -2345,9 +2637,16 @@ export default function AdminDashboard() {
 
       <CreateClassModal
         open={showCreateClassModal}
-        onClose={() => setShowCreateClassModal(false)}
-        onSuccess={() => loadUsersAndTokens()}
-        defaultGrade="ม.2/1"
+        onClose={() => {
+          setShowCreateClassModal(false);
+          setCreateClassForTeacher(null);
+        }}
+        onSuccess={() => {
+          loadSchoolClasses();
+          loadUsersAndTokens();
+        }}
+        defaultGrade={createClassForTeacher?.defaultGrade || "ม.2/1"}
+        defaultTeacher={createClassForTeacher ? { id: createClassForTeacher.id, name: createClassForTeacher.name } : null}
       />
 
       <TeacherProfileModal
