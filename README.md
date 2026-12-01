@@ -22,7 +22,8 @@
 ### 1. สำหรับผู้ดูแลระบบสถานศึกษา (Admin)
 - **ตั้งค่าระดับชั้นและจำนวนห้อง**: เข้าแท็บ **จัดการห้องเรียน & ครูที่ปรึกษา** หรือ **จัดการตารางเรียน** กดปุ่ม `+ เพิ่มห้อง / กำหนดจำนวนห้อง` แล้วพิมพ์จำนวนห้อง (เช่น `8`) ระบบจะสร้าง `ม.1/1` ถึง `ม.1/8` ให้อัตโนมัติ
 - **จัดการเกรดและเลื่อนชั้น**: เข้าแท็บ **จัดการเกรด & เลื่อนชั้น** เพื่อล็อก/ปลดล็อกการส่งเกรด, ตรวจสอบรายชื่อนักเรียนที่ติด `0 / ร / มส`, ดำเนินการเลื่อนชั้น/จบช่วงชั้น และจัดการกลุ่ม **นักเรียนตกค้าง / ไม่จบหลักสูตรตามเกณฑ์** แยกต่างหากไม่ปนกับรุ่นถัดไป (พร้อมปุ่มอนุมัติจบหลักสูตรเมื่อแก้ครบแล้ว)
-- **ติดตามและรีเซ็ตสถิติครูเช็กชื่อแทน**: ดูแจ้งเตือนด้านบนหน้าแผงควบคุมว่าครูท่านใดเช็กชื่อโฮมรูมแทนครูที่ปรึกษาท่านใด เมื่อกด **รีเซ็ตสถิติ** ระบบจะสำรองประวัติทั้งหมดเป็นไฟล์ `.csv` ลง Google Drive (`Backups/`) ให้ก่อนเสมอ
+- **ติดตามและรีเซ็ตสถิติครูเช็กชื่อแทน**: ดูแจ้งเตือนด้านบนหน้าแผงควบคุมว่าครูท่านใดเช็กชื่อเข้าแถวแทนครูที่ปรึกษาท่านใด เมื่อกด **รีเซ็ตสถิติ** ระบบจะสำรองประวัติทั้งหมดเป็นไฟล์ `.csv` ลง Google Drive (`Backups/`) ให้ก่อนเสมอ
+- **เชื่อมต่อพื้นที่เก็บข้อมูล Google Drive**: เข้าแท็บ **พื้นที่เก็บข้อมูล (Drive)** สร้างโฟลเดอร์ใน Google Drive ของโรงเรียน -> แชร์สิทธิ์ **ทุกคนที่มีลิงก์ (Anyone with the link) → ผู้แก้ไข (Editor)** -> นำลิงก์มาวาง แล้วกดทดสอบและบันทึก (เชื่อมต่อผ่าน Google Apps Script โดยไม่ต้องใช้ Service Account JSON)
 
 ### 2. สำหรับครูผู้สอนและครูที่ปรึกษา (Teacher)
 - **ตารางสอนของฉัน vs ห้องที่ปรึกษา**: สลับแท็บด้านบนเพื่อดูเฉพาะห้องรายวิชาที่สอน หรือดูตารางเรียนและห้องที่ปรึกษาที่รับผิดชอบ
@@ -160,7 +161,7 @@ teacher-assistant/
 │   │       │   ├── admin-grades-promotion-tab.tsx # จัดการล็อกเกรดและเลื่อนชั้น/ค้างจบ (ป.6, ม.3, ม.6, ปวช.3, ปวส.2)
 │   │       │   ├── course-gradebook-tab.tsx  # สมุดเกรดรายวิชา 8 ระดับ (4–0, ร, มส) และดึงคะแนนงานส่งอัตโนมัติ
 │   │       │   ├── student-transcript-modal.tsx # ใบแสดงผลการเรียน (Transcript), GPA และ GPAX
-│   │       │   ├── school-drive-settings-card.tsx # ตั้งค่าการเชื่อมต่อ Google Drive (Service Account + Root Folder)
+│   │       │   ├── school-drive-settings-card.tsx # ตั้งค่าการเชื่อมต่อ Google Drive ผ่านลิงก์โฟลเดอร์ (Google Apps Script)
 │   │       │   ├── create-student-dialog.tsx # เพิ่มบัญชีนักเรียนรายคน
 │   │       │   ├── change-password-modal.tsx # เปลี่ยนรหัสผ่านนักเรียน/ผู้ใช้
 │   │       │   └── ui/                       # Base UI Primitives (Radix UI + shadcn/ui)
@@ -217,7 +218,7 @@ teacher-assistant/
 | `system_settings` | การตั้งค่าฝ่ายงาน AI (`ai_agents_{schoolId}`) และ LangMind (`langmind_{schoolId}`) | แยกอิสระรายโรงเรียน |
 | `student_grades` / `school_grade_locks` | ผลการเรียน 8 ระดับ (4–0, ร, มส) แยกปีการศึกษา/ภาคเรียน และสถานะล็อกเกรด | ผูก `schoolId`, `studentId`, `courseId` |
 | `line_groups` | การผูกกลุ่ม LINE ประจำชั้นเรียน (`groupId` → `grade`, `classroom`) สำหรับผู้ปกครอง | ผูก `groupId` และ `schoolId` |
-| `homeroom_substitutes` / `substitute_checkin_logs` | การมอบหมายครูเช็กชื่อโฮมรูมแทนรายวัน และประวัติสถิติแจ้งเตือนแอดมิน | ผูก `schoolId`, `date`, `homeroomClassId` |
+| `homeroom_substitutes` / `substitute_checkin_logs` | การมอบหมายครูเช็กชื่อเข้าแถวแทนรายวัน และประวัติสถิติแจ้งเตือนแอดมิน | ผูก `schoolId`, `date`, `homeroomClassId` |
 | Storage: `classroom/**` | ไฟล์ใบงานครู (`assignments/`) และไฟล์ส่งการบ้านนักเรียน (`submissions/`) | จำกัดขนาดไม่เกิน 15 MB/ไฟล์ |
 | Google Drive: `Backups/<หมวดหมู่>/` | ไฟล์สำรองอัตโนมัติ `.csv` (`สถิติเช็กชื่อแทน`, `ตารางสอนและตารางเรียน`, `โทเค็นผู้ปกครอง`) | แยกโฟลเดอร์ย่อยตามประเภทอัตโนมัติ |
 
@@ -248,7 +249,7 @@ pnpm install
 ### 2. ตั้งค่า Environment Variables
 คัดลอกไฟล์ตัวอย่างจาก `artifacts/educonnect360/.env.example` เป็น `.env` (และตั้งค่าบน Vercel Environment Variables สำหรับ Production):
 - **Frontend (`VITE_*`)**: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_LINE_LIFF_ID`
-- **Serverless API (`api/*`)**: `LINE_CHANNEL_ACCESS_TOKEN` (Token กลางกรณีใช้บอทโรงเรียน), `LINE_CHANNEL_SECRET`, `WEB_BASE_URL`
+- **Serverless API (`api/*` & `api-server`)**: `LINE_CHANNEL_ACCESS_TOKEN` (Token กลางกรณีใช้บอทโรงเรียน), `LINE_CHANNEL_SECRET`, `WEB_BASE_URL`, `DATABASE_URL`, `APPS_SCRIPT_DRIVE_URL`, `APPS_SCRIPT_DRIVE_SECRET`
 
 ### 3. คำสั่งสำหรับพัฒนาและตรวจสอบโค้ด
 ```bash

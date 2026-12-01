@@ -214,7 +214,7 @@ export function SchoolDriveSettingsCard() {
             ตั้งค่าพื้นที่เก็บข้อมูล Google Drive
           </CardTitle>
           <CardDescription className="text-xs mt-1">
-            เชื่อมต่อโฟลเดอร์ Google Drive ของสถานศึกษา เพื่อสร้างโฟลเดอร์รายวิชา เก็บไฟล์ส่งงาน และสำรองข้อมูลอัตโนมัติ
+            เชื่อมต่อ Google Drive ของสถานศึกษาผ่านลิงก์โฟลเดอร์ เพื่อสร้างโฟลเดอร์รายวิชาและเก็บไฟล์ส่งงานของนักเรียนอัตโนมัติ
           </CardDescription>
         </div>
 
@@ -239,11 +239,11 @@ export function SchoolDriveSettingsCard() {
             <i className="fa-solid fa-circle-info" />
             ขั้นตอนการตั้งค่าโฟลเดอร์ Google Drive ของโรงเรียน
           </p>
-          <p className="text-muted-foreground leading-relaxed">
-            1. สร้างโฟลเดอร์ใน Google Drive ของโรงเรียน &nbsp;
-            2. กดแชร์ (Share) ตั้งค่าเป็น &lsquo;ทุกคนที่มีลิงก์ -&gt; ผู้แก้ไข (Editor)&rsquo; &nbsp;
-            3. นำลิงก์มาวางด้านล่างนี้
-          </p>
+          <ol className="text-muted-foreground leading-relaxed space-y-1 list-none pl-0">
+            <li>1. สร้างโฟลเดอร์หลักใน Google Drive ของโรงเรียน</li>
+            <li>2. คลิกขวาที่โฟลเดอร์ &gt; แชร์ (Share) &gt; ตั้งค่าเป็น &lsquo;ทุกคนที่มีลิงก์ (Anyone with the link)&rsquo; และเปลี่ยนสิทธิ์เป็น &lsquo;ผู้แก้ไข (Editor)&rsquo;</li>
+            <li>3. คัดลอกลิงก์โฟลเดอร์มาวางในช่องด้านล่าง แล้วกด &lsquo;ทดสอบการเชื่อมต่อ&rsquo; และ &lsquo;บันทึกการตั้งค่า&rsquo;</li>
+          </ol>
         </div>
 
         <form onSubmit={handleSave} className="space-y-4">
@@ -256,7 +256,7 @@ export function SchoolDriveSettingsCard() {
               type="text"
               value={driveFolderUrl}
               onChange={(e) => setDriveFolderUrl(e.target.value)}
-              placeholder="https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz"
+              placeholder="เช่น https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz?usp=sharing"
               className="font-mono text-xs"
             />
             {rootFolderId && (
