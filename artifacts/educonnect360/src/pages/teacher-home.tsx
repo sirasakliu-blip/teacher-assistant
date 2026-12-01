@@ -15,6 +15,19 @@ interface AdvisorFlaggedStudent {
   gradeLevel: string;
   issues: string[];
 }
+
+interface TodaySubstituteAssignment {
+  id: string;
+  homeroomClassId: string;
+  room: string;
+  advisorTeacherName: string;
+  date: string;
+}
+
+function isAdvisorHomeroomClass(c: Class): boolean {
+  const name = (c.name || "").trim();
+  return name.startsWith("ห้องเรียน ") || name.startsWith("ห้องเรียนประจำชั้น");
+}
 import { coverGradient } from "@/lib/covers";
 import { TeacherNav } from "@/components/teacher-nav";
 import { CreateClassModal } from "@/components/create-class-modal";
@@ -36,10 +49,63 @@ export default function TeacherHome() {
   const [deletingClass, setDeletingClass] = useState(false);
   const [viewAllClasses, setViewAllClasses] = useState(false);
   const [advisorFlagged, setAdvisorFlagged] = useState<AdvisorFlaggedStudent[]>([]);
+  const [todaySubstitutes, setTodaySubstitutes] = useState<TodaySubstituteAssignment[]>([]);
 
   const advisorRoom = profile?.advisorRoom || profile?.gradeLevel || "ม.2/1";
   const advisorBaseGrade = advisorRoom.trim().split("/")[0] || "";
   const isGraduatingAdvisorRoom = GRADUATING_BASE_GRADES.has(advisorBaseGrade);
+
+  // Load any daily homeroom substitute assignments for this teacher today
+  useEffect(() => {
+    const teacherUid = profile?.id || profile?.uid;
+    if (!teacherUid || !db) return;
+    const todayStr = new Date().toISOString().split("T")[0];
+    let cancelled = false;
+
+    async function loadSubstitutes() {
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db!, "homeroom_substitutes"),
+            where("substituteTeacherId", "==", teacherUid),
+            where("date", "==", todayStr),
+          ),
+        );
+        if (cancelled) return;
+        setTodaySubstitutes(
+          snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              homeroomClassId: String(data.homeroomClassId || ""),
+              room: String(data.room || ""),
+              advisorTeacherName: String(data.advisorTeacherName || "ครูที่ปรึกษา"),
+              date: String(data.date || todayStr),
+            };
+          }),
+        );
+      } catch {
+        // ignore if collection not indexed yet
+      }
+    }
+
+    loadSubstitutes();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.id, profile?.uid]);
+
+  const displayedClasses = viewAllClasses
+    ? classes
+    : scheduleViewTab === "advisor"
+      ? classes.filter(
+          (c) =>
+            isAdvisorHomeroomClass(c) &&
+            (!advisorRoom ||
+              c.gradeLevel === advisorRoom ||
+              c.name.includes(advisorRoom)),
+        )
+      : classes.filter((c) => !isAdvisorHomeroomClass(c));
 
   useEffect(() => {
     const schoolId = profile?.schoolId;
@@ -338,15 +404,51 @@ export default function TeacherHome() {
           )}
         </section>
 
+        {/* Daily Substitute Homeroom Check-In Banner (if assigned by another advisor today) */}
+        {todaySubstitutes.length > 0 && (
+          <section
+            aria-label="ได้รับมอบหมายเช็คชื่อห้องที่ปรึกษาแทนวันนี้"
+            className="rounded-2xl border border-primary/40 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <i className="fa-solid fa-user-clock text-primary text-base mt-0.5" />
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  คุณได้รับมอบหมายให้เช็คชื่อโฮมรูมแทนวันนี้ ({todaySubstitutes.length} ห้อง)
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  ระบบเปิดให้เช็คชื่อโฮมรูมทุกวันเวลา 07:30 – 08:30 น. และจะแจ้งเตือนแอดมินอัตโนมัติเมื่อเช็คชื่อแทน
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {todaySubstitutes.map((sub) => (
+                <Link
+                  key={sub.id}
+                  href={`/teacher/classes/${sub.homeroomClassId}`}
+                  className="h-9 px-3.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
+                >
+                  <i className="fa-solid fa-clipboard-check" />
+                  <span>เช็คชื่อแทนห้อง {sub.room} (แทน {sub.advisorTeacherName})</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Classes Grid Section */}
         <section aria-labelledby="teacher-classes-heading" className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <h2 id="teacher-classes-heading" className="text-lg font-bold text-foreground">
-                {viewAllClasses ? "ห้องเรียนทั้งหมดในโรงเรียน" : "ห้องเรียนที่รับผิดชอบ"}
+                {viewAllClasses
+                  ? "ห้องเรียนทั้งหมดในโรงเรียน"
+                  : scheduleViewTab === "advisor"
+                    ? `ห้องที่ปรึกษาที่รับผิดชอบ (${advisorRoom})`
+                    : "ห้องเรียนตามตารางสอนของฉัน"}
               </h2>
               <span className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground text-xs font-semibold border border-border">
-                {classes.length} ห้อง
+                {displayedClasses.length} ห้อง
               </span>
             </div>
 
@@ -411,7 +513,7 @@ export default function TeacherHome() {
                 </div>
               ))}
             </div>
-          ) : classes.length === 0 ? (
+          ) : displayedClasses.length === 0 ? (
             <div className="rounded-xl border border-border bg-card p-10 sm:p-14 text-center space-y-4">
               <div className="w-14 h-14 rounded-xl bg-primary/10 text-primary flex items-center justify-center text-2xl mx-auto">
                 <i className="fa-solid fa-chalkboard" />
@@ -475,7 +577,7 @@ export default function TeacherHome() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {classes.map((cls) => (
+              {displayedClasses.map((cls) => (
                 <Link
                   key={cls.id}
                   href={`/teacher/classes/${cls.id}`}

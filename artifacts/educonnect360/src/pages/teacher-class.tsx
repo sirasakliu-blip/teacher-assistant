@@ -20,6 +20,7 @@ import { RiskTable } from "@/components/risk-table";
 import { TeacherAssignmentsPanel } from "@/components/assignments-panel";
 import { ClassLineConfigModal } from "@/components/class-line-config-modal";
 import { CourseGradebookTab } from "@/components/course-gradebook-tab";
+import { AdvisorHomeroomPanel } from "@/components/advisor-homeroom-panel";
 import type { Attendance, AttendanceStatus, Class, ClassSession } from "@/types";
 
 type TabId = "overview" | "assignments" | "grades";
@@ -427,6 +428,16 @@ export default function TeacherClass() {
           <StatCard icon="fa-chart-simple" label="อัตราเข้าเรียนสะสม" value={rate ? `${rate.rate}%` : "0%"} accent="text-teal-600" delay={160} />
         </div>
 
+        {(cls.name.startsWith("ห้องเรียน ") || cls.name.startsWith("ห้องเรียนประจำชั้น")) ? (
+          <AdvisorHomeroomPanel
+            cls={cls}
+            students={students}
+            session={session}
+            attendance={attendance}
+            onSessionCreated={(s) => setSession(s)}
+          />
+        ) : (
+        <>
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
           <div className="lg:col-span-2 glass-panel rounded-3xl p-8 flex flex-col items-center text-center animate-fade-in-up">
             <h3 className="text-lg font-bold text-foreground mb-1">เซสชันเช็คชื่อวันนี้</h3>
@@ -729,6 +740,8 @@ export default function TeacherClass() {
             </div>
           )}
         </div>
+        </>
+        )}
 
         <div className="mt-6">
           <RiskTable cls={cls} />

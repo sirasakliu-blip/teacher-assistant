@@ -32,12 +32,14 @@ import {
   updateTeacherContactProfile,
 } from "@/lib/firestore";
 import { parseExcelOrCsv, exportToExcel } from "@/lib/excel-helper";
+import { backupBeforeResetToDrive, buildCsvBackup } from "@/lib/drive-backup";
 import { CreateStudentDialog } from "@/components/create-student-dialog";
 import { TeacherProfileModal } from "@/components/teacher-profile-modal";
 import { AdminScheduleManager } from "@/components/admin-schedule-manager";
 import { AdminCreateClassModal } from "@/components/admin-create-class-modal";
 import { SchoolAiAgentsManager } from "@/components/school-ai-agents-manager";
 import { SchoolDriveSettingsCard } from "@/components/school-drive-settings-card";
+import { AdminSubstituteAlertsCard } from "@/components/admin-substitute-alerts-card";
 import { useThemeToggle } from "@/components/teacher-nav";
 
 export default function AdminDashboard() {
@@ -69,6 +71,8 @@ export default function AdminDashboard() {
   const [schoolGradeLevels, setSchoolGradeLevels] = useState<string[]>([]);
   const [schoolRoomsByGrade, setSchoolRoomsByGrade] = useState<Record<string, string[]>>({});
   const [showRoomStructureManager, setShowRoomStructureManager] = useState(false);
+  const [editingRoomCountGrade, setEditingRoomCountGrade] = useState<string | null>(null);
+  const [roomCountDraft, setRoomCountDraft] = useState<string>("2");
   const [savingStructure, setSavingStructure] = useState(false);
   const [appointingTeacherId, setAppointingTeacherId] = useState<string | null>(null);
 
@@ -867,13 +871,28 @@ export default function AdminDashboard() {
   }
 
   async function handleResetToken(studentUid: string, studentName: string) {
-    if (!confirm(`คุณต้องการรีเซ็ตและสร้างลิงก์ผู้ปกครองใหม่สำหรับ "${studentName}" หรือไม่? ลิงก์เดิมจะไม่สามารถใช้งานได้อีก`)) return;
+    if (!confirm(`คุณต้องการรีเซ็ตและสร้างลิงก์ผู้ปกครองใหม่สำหรับ "${studentName}" หรือไม่? ระบบจะสำรองข้อมูลลิงก์เดิมเป็นไฟล์ .csv ลง Google Drive ก่อนรีเซ็ต`)) return;
     setResettingTokenForStudent(studentUid);
     try {
+      const oldToken = parentTokenLookup.byUid.get(studentUid);
+      const csv = buildCsvBackup(
+        ["วันที่รีเซ็ต", "รหัสอ้างอิงนักเรียน", "ชื่อนักเรียน", "โทเค็นเดิม"],
+        [[new Date().toISOString(), studentUid, studentName, oldToken?.token || "-"]],
+      );
+      const backupRes = await backupBeforeResetToDrive({
+        schoolId: profile?.schoolId,
+        role: profile?.role || "admin",
+        subFolder: "โทเค็นผู้ปกครอง",
+        filePrefix: "backup_parent_token_reset",
+        content: csv,
+        format: "csv",
+      });
       const newToken = await resetParentViewToken(studentUid);
       toast({
-        title: "รีเซ็ตลิงก์สำเร็จ",
-        description: `สร้างลิงก์ผู้ปกครองใหม่เรียบร้อย (${newToken.slice(0, 8)}...)`,
+        title: "รีเซ็ตลิงก์และสำรองข้อมูลสำเร็จ",
+        description: backupRes.backedUpToDrive
+          ? `สร้างลิงก์ใหม่ (${newToken.slice(0, 8)}...) และสำรอง ${backupRes.fileName} ลง Google Drive แล้ว`
+          : `สร้างลิงก์ใหม่ (${newToken.slice(0, 8)}...) และดาวน์โหลดไฟล์สำรอง ${backupRes.fileName} แล้ว`,
       });
       await loadUsersAndTokens();
     } catch (err) {
@@ -1241,6 +1260,9 @@ export default function AdminDashboard() {
             <span>พื้นที่เก็บข้อมูล (Drive)</span>
           </button>
         </div>
+
+        {/* Substitute Homeroom Check-In Alerts & Stats (Resettable by Admin) */}
+        <AdminSubstituteAlertsCard />
 
         {/* TAB 1: TEACHER INVITES */}
         {activeTab === "invites" && (
@@ -2588,30 +2610,81 @@ export default function AdminDashboard() {
                             <span className="text-xs font-bold text-slate-800">
                               ระดับชั้น {grade} ({isSingleDefault ? "ห้องเดียว" : `${rooms.length} ห้อง`})
                             </span>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (isSingleDefault) {
-                                    // First time splitting into multiple rooms: ม.1 -> ม.1/1, ม.1/2
-                                    setSchoolRoomsByGrade((prev) => ({
-                                      ...prev,
-                                      [grade]: [`${grade}/1`, `${grade}/2`],
-                                    }));
-                                  } else {
-                                    setSchoolRoomsByGrade((prev) => ({
-                                      ...prev,
-                                      [grade]: [...rooms, `${grade}/${nextRoomNumber}`],
-                                    }));
-                                  }
-                                }}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <i className="fa-solid fa-plus text-[10px]" />{" "}
-                                {isSingleDefault
-                                  ? `เพิ่มห้อง (${grade}/1, ${grade}/2)`
-                                  : `เพิ่มห้อง ${grade}/${nextRoomNumber}`}
-                              </button>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {editingRoomCountGrade === grade ? (
+                                <div className="flex items-center gap-1 bg-white border border-emerald-300 rounded-lg px-2 py-0.5">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={30}
+                                    autoFocus
+                                    value={roomCountDraft}
+                                    onChange={(e) => setRoomCountDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        const count = parseInt(roomCountDraft, 10);
+                                        if (!Number.isNaN(count) && count >= 1 && count <= 30) {
+                                          setSchoolRoomsByGrade((prev) => ({
+                                            ...prev,
+                                            [grade]:
+                                              count === 1
+                                                ? [grade]
+                                                : Array.from({ length: count }, (_, i) => `${grade}/${i + 1}`),
+                                          }));
+                                          setEditingRoomCountGrade(null);
+                                        }
+                                      }
+                                    }}
+                                    className="w-12 h-6 px-1 text-center text-xs font-bold text-slate-900 border border-slate-200 rounded"
+                                    placeholder="จำนวน"
+                                  />
+                                  <span className="text-[11px] text-slate-500">ห้อง</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const count = parseInt(roomCountDraft, 10);
+                                      if (Number.isNaN(count) || count < 1 || count > 30) {
+                                        toast({
+                                          variant: "destructive",
+                                          title: "จำนวนห้องไม่ถูกต้อง",
+                                          description: "กรุณากรอกจำนวนห้องระหว่าง 1 ถึง 30 ห้อง",
+                                        });
+                                        return;
+                                      }
+                                      setSchoolRoomsByGrade((prev) => ({
+                                        ...prev,
+                                        [grade]:
+                                          count === 1
+                                            ? [grade]
+                                            : Array.from({ length: count }, (_, i) => `${grade}/${i + 1}`),
+                                      }));
+                                      setEditingRoomCountGrade(null);
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                                  >
+                                    ตกลง
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingRoomCountGrade(null)}
+                                    className="px-1.5 py-0.5 rounded text-slate-500 hover:bg-slate-100 text-[11px] cursor-pointer"
+                                  >
+                                    ยกเลิก
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRoomCountDraft(String(isSingleDefault ? 2 : rooms.length));
+                                    setEditingRoomCountGrade(grade);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <i className="fa-solid fa-plus text-[10px]" />
+                                  เพิ่มห้อง / กำหนดจำนวนห้อง
+                                </button>
+                              )}
                               {schoolGradeLevels.length > 1 && (
                                 <button
                                   type="button"

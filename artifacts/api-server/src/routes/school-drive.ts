@@ -2,9 +2,11 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import { eq } from "drizzle-orm";
 import { db, schoolsTable } from "@workspace/db";
 import {
+  createFolder,
   decryptDriveCredentials,
   encryptDriveCredentials,
   getDriveClient,
+  uploadFile,
 } from "../lib/googleDrive";
 
 const router: IRouter = Router();
@@ -200,6 +202,89 @@ router.post("/school/drive-test", requireSchoolAdmin, async (req: AdminAuthReque
     const message =
       err instanceof Error ? err.message : "Failed to verify access to Google Drive folder";
     return res.status(400).json({ success: false, error: message });
+  }
+});
+
+async function findOrCreateFolder(
+  drive: Awaited<ReturnType<typeof getDriveClient>>,
+  schoolId: string,
+  folderName: string,
+  parentId: string,
+): Promise<string> {
+  try {
+    const escapedName = folderName.replace(/'/g, "\\'");
+    const existing = await drive.files.list({
+      q: `name = '${escapedName}' and '${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+      fields: "files(id, name)",
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    });
+    if (existing.data.files && existing.data.files[0]?.id) {
+      return existing.data.files[0].id;
+    }
+    return await createFolder(schoolId, folderName, parentId);
+  } catch {
+    return parentId;
+  }
+}
+
+/**
+ * POST /api/school/drive-backup
+ * Uploads a lightweight UTF-8 .csv or .txt backup file into
+ * Backups/<subFolder> inside the school's Google Drive root folder.
+ */
+router.post("/school/drive-backup", requireSchoolAdmin, async (req: AdminAuthRequest, res) => {
+  try {
+    const schoolId = resolveSchoolId(req);
+    const rawFileName = String(req.body?.fileName || "").trim();
+    const rawSubFolder = String(req.body?.subFolder || "").replace(/[\\/]/g, "").trim();
+    const format = req.body?.format === "txt" ? "txt" : "csv";
+    const content = typeof req.body?.content === "string" ? req.body.content : "";
+
+    if (!schoolId) {
+      return res.status(400).json({ error: "schoolId is required" });
+    }
+    if (!content) {
+      return res.status(400).json({ error: "Backup content is required" });
+    }
+
+    const [school] = await db
+      .select({
+        driveCredentials: schoolsTable.driveCredentials,
+        driveRootFolderId: schoolsTable.driveRootFolderId,
+      })
+      .from(schoolsTable)
+      .where(eq(schoolsTable.id, schoolId))
+      .limit(1);
+
+    if (!school || !school.driveCredentials || !school.driveRootFolderId) {
+      return res.status(400).json({
+        success: false,
+        error: "Google Drive is not configured for this school",
+      });
+    }
+
+    const drive = await getDriveClient(schoolId);
+    const backupRootId = await findOrCreateFolder(drive, schoolId, "Backups", school.driveRootFolderId);
+    const targetFolderId = rawSubFolder
+      ? await findOrCreateFolder(drive, schoolId, rawSubFolder, backupRootId)
+      : backupRootId;
+
+    const safeFileName = rawFileName || `backup_${Date.now()}.${format}`;
+    const mimeType = format === "txt" ? "text/plain; charset=utf-8" : "text/csv; charset=utf-8";
+    const buffer = Buffer.from(content, "utf8");
+
+    const uploaded = await uploadFile(schoolId, buffer, safeFileName, mimeType, targetFolderId);
+    return res.status(200).json({
+      success: true,
+      fileId: uploaded.fileId,
+      fileName: safeFileName,
+      subFolder: rawSubFolder || null,
+      webViewLink: uploaded.webViewLink,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to upload backup to Google Drive";
+    return res.status(500).json({ success: false, error: message });
   }
 });
 

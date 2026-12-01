@@ -7,8 +7,11 @@ import {
   getAllTeachers,
   getTeacherSchedule,
   saveTeacherSchedule,
+  getSchoolStructure,
+  saveSchoolStructure,
 } from "@/lib/firestore";
 import { useToast } from "@/hooks/use-toast";
+import { backupBeforeResetToDrive, buildCsvBackup } from "@/lib/drive-backup";
 
 const GRADES = [
   { key: "ม.1", label: "มัธยมศึกษาปีที่ 1 (ม.1)" },
@@ -44,8 +47,13 @@ export function AdminScheduleManager() {
   const [scheduleType, setScheduleType] = useState<"student" | "teacher">("student");
 
   // Student schedule state
-  const [selectedGrade, setSelectedGrade] = useState("ม.2");
+  const [schoolGrades, setSchoolGrades] = useState<string[]>(GRADES.map((g) => g.key));
+  const [roomsByGrade, setRoomsByGrade] = useState<Record<string, string[]>>({});
+  const [selectedGrade, setSelectedGrade] = useState("ม.1");
   const [customRoom, setCustomRoom] = useState("");
+  const [editingRoomCount, setEditingRoomCount] = useState(false);
+  const [roomCountInput, setRoomCountInput] = useState("2");
+  const [savingRoomCount, setSavingRoomCount] = useState(false);
 
   // Teacher schedule state
   const [teachers, setTeachers] = useState<User[]>([]);
@@ -64,6 +72,74 @@ export function AdminScheduleManager() {
   const [isAddingNew, setIsAddingNew] = useState(false);
 
   const activeGradeKey = customRoom.trim() || selectedGrade;
+
+  // Load school grade & room structure
+  useEffect(() => {
+    let active = true;
+    async function loadStructure() {
+      try {
+        const structure = await getSchoolStructure(profile?.schoolId, profile?.affiliation);
+        if (!active) return;
+        if (structure.gradeLevels.length > 0) {
+          setSchoolGrades(structure.gradeLevels);
+          setRoomsByGrade(structure.roomsByGrade || {});
+          setSelectedGrade((prev) =>
+            structure.gradeLevels.includes(prev) ? prev : structure.gradeLevels[0],
+          );
+        }
+      } catch {
+        // fallback to default GRADES
+      }
+    }
+    loadStructure();
+    return () => {
+      active = false;
+    };
+  }, [profile?.schoolId, profile?.affiliation]);
+
+  async function handleApplyRoomCount() {
+    const count = parseInt(roomCountInput, 10);
+    if (Number.isNaN(count) || count < 1 || count > 30) {
+      toast({
+        variant: "destructive",
+        title: "จำนวนห้องไม่ถูกต้อง",
+        description: "กรุณาพิมพ์จำนวนห้องระหว่าง 1 ถึง 30 ห้อง",
+      });
+      return;
+    }
+
+    const newRooms =
+      count === 1
+        ? [selectedGrade]
+        : Array.from({ length: count }, (_, i) => `${selectedGrade}/${i + 1}`);
+
+    const updatedMap = { ...roomsByGrade, [selectedGrade]: newRooms };
+    setRoomsByGrade(updatedMap);
+    setCustomRoom(count === 1 ? "" : newRooms[0]);
+    setEditingRoomCount(false);
+
+    if (profile?.schoolId) {
+      setSavingRoomCount(true);
+      try {
+        await saveSchoolStructure(profile.schoolId, schoolGrades, updatedMap);
+        toast({
+          title: `ตั้งค่าห้องเรียนชั้น ${selectedGrade} สำเร็จ`,
+          description:
+            count === 1
+              ? `กำหนดเป็นห้องเดียว (${selectedGrade})`
+              : `สร้างห้อง ${selectedGrade}/1 ถึง ${selectedGrade}/${count} เรียบร้อยแล้ว`,
+        });
+      } catch (err) {
+        toast({
+          variant: "destructive",
+          title: "บันทึกจำนวนห้องไม่สำเร็จ",
+          description: err instanceof Error ? err.message : undefined,
+        });
+      } finally {
+        setSavingRoomCount(false);
+      }
+    }
+  }
 
   // Load teachers on mount (scoped to school)
   useEffect(() => {
@@ -168,15 +244,39 @@ export function AdminScheduleManager() {
 
   async function handleClearAll() {
     if (scheduleItems.length === 0) return;
+    const csv = buildCsvBackup(
+      ["วัน", "คาบที่", "เวลาเริ่ม", "เวลาสิ้นสุด", "รหัสวิชา", "ชื่อวิชา", "ครูผู้สอน", "ห้องเรียน"],
+      scheduleItems.map((it) => [
+        it.day,
+        it.period,
+        it.startTime,
+        it.endTime,
+        it.subjectCode || "",
+        it.subjectName,
+        it.teacherName || "",
+        it.room || "",
+      ]),
+    );
+
     if (scheduleType === "teacher") {
       const tName = selectedTeacher?.fullName || selectedTeacher?.displayName || "คุณครู";
-      if (!confirm(`ต้องการล้างข้อมูลตารางสอนทั้งหมดของคุณครู ${tName} ใช่หรือไม่?`)) return;
-      setScheduleItems([]);
+      if (!confirm(`ต้องการล้างข้อมูลตารางสอนทั้งหมดของคุณครู ${tName} ใช่หรือไม่? (ระบบจะสำรองไฟล์ .csv ลง Google Drive ให้ก่อนล้าง)`)) return;
       try {
+        const backupRes = await backupBeforeResetToDrive({
+          schoolId: profile?.schoolId,
+          role: profile?.role || "admin",
+          subFolder: "ตารางสอนและตารางเรียน",
+          filePrefix: `backup_teacher_schedule_${tName.replace(/\s+/g, "_")}`,
+          content: csv,
+          format: "csv",
+        });
+        setScheduleItems([]);
         await saveTeacherSchedule(selectedTeacherId, [], tName, profile?.schoolId);
         toast({
-          title: "ล้างตารางสอนสำเร็จ",
-          description: `ล้างข้อมูลตารางสอนของ ${tName} เรียบร้อยแล้ว`,
+          title: "ล้างตารางสอนและสำรองข้อมูลสำเร็จ",
+          description: backupRes.backedUpToDrive
+            ? `สำรองไฟล์ ${backupRes.fileName} ลง Google Drive แล้ว`
+            : `ดาวน์โหลดไฟล์สำรอง ${backupRes.fileName} ไว้ในเครื่องแล้ว`,
         });
       } catch {
         toast({
@@ -185,13 +285,23 @@ export function AdminScheduleManager() {
         });
       }
     } else {
-      if (!confirm(`ต้องการล้างข้อมูลตารางเรียนทั้งหมดของ ${activeGradeKey} ใช่หรือไม่?`)) return;
-      setScheduleItems([]);
+      if (!confirm(`ต้องการล้างข้อมูลตารางเรียนทั้งหมดของ ${activeGradeKey} ใช่หรือไม่? (ระบบจะสำรองไฟล์ .csv ลง Google Drive ให้ก่อนล้าง)`)) return;
       try {
+        const backupRes = await backupBeforeResetToDrive({
+          schoolId: profile?.schoolId,
+          role: profile?.role || "admin",
+          subFolder: "ตารางสอนและตารางเรียน",
+          filePrefix: `backup_class_schedule_${activeGradeKey.replace(/\//g, "-")}`,
+          content: csv,
+          format: "csv",
+        });
+        setScheduleItems([]);
         await saveClassSchedule(activeGradeKey, [], profile?.schoolId);
         toast({
-          title: "ล้างตารางเรียนสำเร็จ",
-          description: `ล้างข้อมูลตารางเรียนของ ${activeGradeKey} เรียบร้อยแล้ว`,
+          title: "ล้างตารางเรียนและสำรองข้อมูลสำเร็จ",
+          description: backupRes.backedUpToDrive
+            ? `สำรองไฟล์ ${backupRes.fileName} ลง Google Drive แล้ว`
+            : `ดาวน์โหลดไฟล์สำรอง ${backupRes.fileName} ไว้ในเครื่องแล้ว`,
         });
       } catch {
         toast({
@@ -336,17 +446,20 @@ export function AdminScheduleManager() {
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
               <i className="fa-solid fa-graduation-cap text-emerald-600" />
-              เลือกระดับชั้นปี (ม.1 - ม.6) หรือพิมพ์ห้องเฉพาะ:
+              เลือกระดับชั้นปี:
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              {GRADES.map((g) => {
-                const isSelected = selectedGrade === g.key && !customRoom.trim();
+              {schoolGrades.map((gradeKey) => {
+                const isSelected = selectedGrade === gradeKey;
                 return (
                   <button
-                    key={g.key}
+                    key={gradeKey}
+                    type="button"
                     onClick={() => {
-                      setSelectedGrade(g.key);
-                      setCustomRoom("");
+                      setSelectedGrade(gradeKey);
+                      setEditingRoomCount(false);
+                      const rList = roomsByGrade[gradeKey] || [gradeKey];
+                      setCustomRoom(rList.length > 1 ? rList[0] : "");
                     }}
                     className={`p-3 rounded-xl border text-center transition cursor-pointer ${
                       isSelected
@@ -354,37 +467,100 @@ export function AdminScheduleManager() {
                         : "bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200"
                     }`}
                   >
-                    <div className="font-bold text-sm">{g.key}</div>
+                    <div className="font-bold text-sm">{gradeKey}</div>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Custom Room Option */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-3 border-t border-slate-100">
-            <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5">
-              <i className="fa-solid fa-door-open text-slate-400" />
-              หรือต้องการกำหนดตารางให้ห้องเฉพาะ (เช่น ม.2/1 หรือ ม.1/3):
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={customRoom}
-                onChange={(e) => setCustomRoom(e.target.value)}
-                placeholder="เช่น ม.2/1, ม.3/2"
-                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-36 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold"
-              />
-              {customRoom && (
-                <button
-                  onClick={() => setCustomRoom("")}
-                  className="text-xs text-rose-500 hover:underline"
-                >
-                  ล้างค่า
-                </button>
-              )}
-            </div>
-          </div>
+          {/* Room Selector & Add Room by Number */}
+          {(() => {
+            const currentRooms =
+              roomsByGrade[selectedGrade] && roomsByGrade[selectedGrade].length > 0
+                ? roomsByGrade[selectedGrade]
+                : [selectedGrade];
+            return (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-slate-600 font-semibold flex items-center gap-1.5">
+                    <i className="fa-solid fa-door-open text-emerald-600" />
+                    เลือกห้องเรียนของชั้น {selectedGrade}:
+                  </div>
+
+                  {!editingRoomCount ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoomCountInput(String(currentRooms.length === 1 && currentRooms[0] === selectedGrade ? 2 : currentRooms.length));
+                        setEditingRoomCount(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <i className="fa-solid fa-plus text-[10px]" />
+                      เพิ่มห้อง / กำหนดจำนวนห้อง
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-1.5">
+                      <span className="text-xs font-semibold text-emerald-900">
+                        จำนวนห้องชั้น {selectedGrade}:
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        autoFocus
+                        value={roomCountInput}
+                        onChange={(e) => setRoomCountInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") handleApplyRoomCount();
+                        }}
+                        placeholder="เช่น 5"
+                        className="w-16 h-7 px-2 rounded-lg border border-emerald-300 bg-white text-center text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                      />
+                      <span className="text-xs text-slate-500">ห้อง</span>
+                      <button
+                        type="button"
+                        disabled={savingRoomCount}
+                        onClick={handleApplyRoomCount}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {savingRoomCount ? "กำลังบันทึก..." : "ตกลง"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingRoomCount}
+                        onClick={() => setEditingRoomCount(false)}
+                        className="px-2 py-1 rounded-lg text-slate-500 hover:bg-slate-200/70 text-xs font-semibold cursor-pointer"
+                      >
+                        ยกเลิก
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {currentRooms.map((room) => {
+                    const active = activeGradeKey === room;
+                    return (
+                      <button
+                        key={room}
+                        type="button"
+                        onClick={() => setCustomRoom(room === selectedGrade ? "" : room)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                          active
+                            ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                            : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        {room}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       ) : (
         <div className="p-5 rounded-2xl bg-white border border-slate-200/80 shadow-xs space-y-3">
