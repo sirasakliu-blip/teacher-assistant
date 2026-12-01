@@ -24,7 +24,7 @@ export default function TeacherAiAssistant() {
   const [loadingAgents, setLoadingAgents] = useState(true);
   const [showAdminEditor, setShowAdminEditor] = useState(false);
 
-  const isAdmin = profile?.role === "admin";
+  const isAdmin = profile?.role === "admin" || profile?.role === "dev";
 
   useEffect(() => {
     let mounted = true;

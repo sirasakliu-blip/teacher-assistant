@@ -80,7 +80,9 @@ export default function Login() {
 
   useEffect(() => {
     if (!loading && firebaseUser && profile) {
-      if (profile.role === "admin") {
+      if (profile.role === "dev") {
+        setLocation("/admin");
+      } else if (profile.role === "admin") {
         if (!firebaseUser.emailVerified) {
           setLocation("/admin-verify-email");
         } else {

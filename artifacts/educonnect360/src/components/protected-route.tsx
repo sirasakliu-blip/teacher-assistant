@@ -27,6 +27,11 @@ export function ProtectedRoute({
     return <Redirect to="/login" />;
   }
 
+  // Dev (Superadmin) has full access across all portals
+  if (profile.role === "dev") {
+    return <>{children}</>;
+  }
+
   // If role is admin and email is not verified, redirect to verify email page
   if (profile.role === "admin" && !firebaseUser.emailVerified) {
     return <Redirect to="/admin-verify-email" />;

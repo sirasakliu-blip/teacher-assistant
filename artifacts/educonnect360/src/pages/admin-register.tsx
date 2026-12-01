@@ -42,7 +42,7 @@ export default function AdminRegister() {
 
   useEffect(() => {
     if (!loading && firebaseUser && profile) {
-      if (profile.role === "admin") setLocation("/admin");
+      if (profile.role === "admin" || profile.role === "dev") setLocation("/admin");
       else if (profile.role === "teacher") setLocation("/teacher");
       else if (profile.role === "parent") setLocation("/parent");
       else setLocation("/student");

@@ -100,7 +100,7 @@ export function TeacherNav() {
 
         {/* Right Controls */}
         <div className="flex items-center gap-2">
-          {profile?.role === "admin" && (
+          {(profile?.role === "admin" || profile?.role === "dev") && (
             <Link
               href="/admin"
               className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold transition-colors duration-150"
@@ -209,7 +209,7 @@ export function TeacherNav() {
               );
             })}
 
-            {profile?.role === "admin" && (
+            {(profile?.role === "admin" || profile?.role === "dev") && (
               <Link
                 href="/admin"
                 className="min-h-11 px-3.5 py-2.5 rounded-lg text-sm font-semibold text-foreground hover:bg-muted flex items-center gap-3 transition-colors duration-150"

@@ -453,7 +453,7 @@ export default function TeacherHome() {
             </div>
 
             <div className="flex items-center gap-3 flex-wrap">
-              {profile?.role === "admin" && (
+              {(profile?.role === "admin" || profile?.role === "dev") && (
                 <div
                   role="tablist"
                   aria-label="ขอบเขตการแสดงห้องเรียน"

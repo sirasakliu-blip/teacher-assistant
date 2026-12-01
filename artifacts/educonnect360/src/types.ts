@@ -6,7 +6,7 @@
  */
 
 /** Role a user account can hold within the platform. */
-export type UserRole = "teacher" | "student" | "parent" | "admin";
+export type UserRole = "teacher" | "student" | "parent" | "admin" | "dev";
 
 /** A platform account, stored in the `users` Firestore collection (doc id = Firebase Auth uid). */
 export interface User {

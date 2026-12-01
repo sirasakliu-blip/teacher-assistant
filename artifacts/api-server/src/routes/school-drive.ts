@@ -19,7 +19,7 @@ interface AdminAuthRequest extends Request {
 
 function requireSchoolAdmin(req: AdminAuthRequest, res: Response, next: NextFunction) {
   const role = String(req.user?.role || req.headers["x-user-role"] || "").toLowerCase();
-  if (role !== "admin") {
+  if (role !== "admin" && role !== "dev") {
     return res.status(403).json({ error: "Forbidden: School Admin role required" });
   }
   return next();

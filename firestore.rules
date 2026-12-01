@@ -16,22 +16,29 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    function isDev() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getUserData().role == 'dev';
+    }
+
     function isAdmin() {
-      return isAuthenticated() && (
+      return isDev() || (isAuthenticated() && (
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && getUserData().role == 'admin') ||
         (request.auth.token.email != null && exists(/databases/$(database)/documents/admin_whitelist/$(request.auth.token.email)))
-      );
+      ));
     }
 
     function isTeacher() {
-      return isAuthenticated() && (
+      return isDev() || (isAuthenticated() && (
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (getUserData().role == 'teacher' || getUserData().role == 'admin')) ||
         isAdmin()
-      );
+      ));
     }
 
     function sameSchool(resourceSchoolId) {
-      return resourceSchoolId == null ||
+      return isDev() ||
+        resourceSchoolId == null ||
         !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
         getUserData().schoolId == null ||
         getUserData().schoolId == resourceSchoolId;
@@ -47,8 +54,8 @@ service cloud.firestore {
     // 1. ข้อมูลผู้ใช้และสิทธิ์ของครู/แอดมิน (Users)
     match /users/{userId} {
       allow read: if true;
-      allow create: if isUser(userId) || isAdmin();
-      allow update: if isUser(userId) || isAdmin() || isTeacher();
+      allow create: if (isUser(userId) || isAdmin()) && (request.resource.data.role != 'dev' || isDev());
+      allow update: if (isUser(userId) || isAdmin() || isTeacher()) && (request.resource.data.role != 'dev' || isDev());
       allow delete: if isAdmin();
     }
 

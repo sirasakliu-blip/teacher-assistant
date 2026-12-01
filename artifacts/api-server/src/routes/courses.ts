@@ -9,7 +9,7 @@ const router: IRouter = Router();
 router.post("/courses", async (req, res) => {
   try {
     const role = String(req.headers["x-user-role"] || "").toLowerCase();
-    if (role !== "admin" && role !== "teacher") {
+    if (role !== "admin" && role !== "teacher" && role !== "dev") {
       return res.status(403).json({ error: "Forbidden: Teacher or Admin role required" });
     }
 
@@ -91,7 +91,7 @@ router.post("/courses", async (req, res) => {
 router.delete("/courses/:courseId", async (req, res) => {
   try {
     const role = String(req.headers["x-user-role"] || "").toLowerCase();
-    if (role !== "admin" && role !== "teacher") {
+    if (role !== "admin" && role !== "teacher" && role !== "dev") {
       return res.status(403).json({ error: "Forbidden: Teacher or Admin role required" });
     }
 

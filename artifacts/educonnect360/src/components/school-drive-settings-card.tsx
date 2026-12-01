@@ -33,7 +33,7 @@ export function SchoolDriveSettingsCard() {
   const schoolId = profile?.schoolId || "";
 
   useEffect(() => {
-    if (!schoolId || profile?.role !== "admin") return;
+    if (!schoolId || (profile?.role !== "admin" && profile?.role !== "dev")) return;
     let cancelled = false;
 
     async function loadSettings() {

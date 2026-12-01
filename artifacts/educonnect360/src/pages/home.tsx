@@ -6,8 +6,9 @@ export default function Home() {
   const { firebaseUser, profile } = useAuth();
   const { isDark, toggleTheme } = useThemeToggle();
 
+  const isAdminOrDev = profile?.role === "admin" || profile?.role === "dev";
   const dashboardHref = profile
-    ? profile.role === "admin"
+    ? isAdminOrDev
       ? "/admin"
       : profile.role === "teacher"
         ? "/teacher"
@@ -20,7 +21,7 @@ export default function Home() {
     {
       title: "สำหรับครูและบุคลากร",
       desc: "จัดการห้องเรียน เช็คชื่อรายคาบ ตรวจการบ้าน สมุดคะแนน และผู้ช่วย AI ประจำฝ่ายบริหารงาน",
-      href: firebaseUser && (profile?.role === "teacher" || profile?.role === "admin") ? "/teacher" : "/login?role=teacher",
+      href: firebaseUser && (profile?.role === "teacher" || isAdminOrDev) ? "/teacher" : "/login?role=teacher",
       icon: "fa-chalkboard-user",
       actionLabel: "เข้าใช้งานระบบครู",
     },
@@ -41,9 +42,9 @@ export default function Home() {
     {
       title: "สำหรับผู้ดูแลสถานศึกษา (Admin)",
       desc: "ออกรหัสเชิญครู นำเข้าข้อมูลนักเรียนจาก Excel จัดตารางเรียน และตั้งค่าฝ่าย AI ของโรงเรียน",
-      href: firebaseUser && profile?.role === "admin" ? "/admin" : "/admin-register",
+      href: firebaseUser && isAdminOrDev ? "/admin" : "/admin-register",
       icon: "fa-building-shield",
-      actionLabel: firebaseUser && profile?.role === "admin" ? "เปิดแผงควบคุม" : "ลงทะเบียนสถานศึกษา",
+      actionLabel: firebaseUser && isAdminOrDev ? "เปิดแผงควบคุม" : "ลงทะเบียนสถานศึกษา",
     },
   ];
 
