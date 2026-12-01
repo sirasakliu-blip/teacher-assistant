@@ -339,9 +339,10 @@ export function DevDashboard() {
             <form onSubmit={handleCreateAdminInvite} className="mt-4 flex flex-col sm:flex-row gap-3">
               <input
                 type="text"
+                required
                 value={inviteNote}
                 onChange={(e) => setInviteNote(e.target.value)}
-                placeholder="ระบุชื่อโรงเรียนหรือหมายเหตุ (เช่น โรงเรียนสุกวิทยาคม จ.อุดรธานี)"
+                placeholder="ระบุชื่อโรงเรียน (เช่น โรงเรียนสุกวิทยาคม)"
                 className="flex-1 h-10 px-3.5 text-sm rounded-xl border border-input bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
               />
               <button
@@ -372,7 +373,7 @@ export function DevDashboard() {
                 <thead className="bg-muted/60 border-b border-border text-muted-foreground font-semibold">
                   <tr>
                     <th className="py-3 px-4">รหัสสมัคร Admin</th>
-                    <th className="py-3 px-4">หมายเหตุ / โรงเรียน</th>
+                    <th className="py-3 px-4">ชื่อโรงเรียน</th>
                     <th className="py-3 px-4">สถานะ</th>
                     <th className="py-3 px-4">ผู้ใช้งานรหัส</th>
                     <th className="py-3 px-4">วันที่สร้าง</th>
