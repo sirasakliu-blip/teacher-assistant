@@ -206,6 +206,16 @@ export interface Attendance {
   checkedInAt: string; // ISO timestamp
 }
 
+/** A file or link attached to an assignment or student submission (Google Classroom style). */
+export interface AttachmentFile {
+  id: string;
+  name: string;
+  url: string;
+  size?: number;
+  mimeType?: string;
+  kind: "file" | "link";
+}
+
 /** An assignment/homework item, stored in the `assignments` Firestore collection. */
 export interface Assignment {
   id: string;
@@ -215,6 +225,7 @@ export interface Assignment {
   description: string;
   dueDate: string; // ISO date, e.g. "2026-07-20"
   maxScore: number;
+  attachments?: AttachmentFile[];
   createdAt: string;
 }
 
@@ -229,7 +240,8 @@ export interface Submission {
   studentId: string;
   studentName: string;
   content?: string | null; // typed answer text
-  fileName?: string | null; // mocked "uploaded" file name
+  fileName?: string | null; // legacy single file name
+  attachments?: AttachmentFile[];
   status: "submitted" | "late"; // "missing"/"pending" are derived, never stored
   score: number | null;
   submittedAt: string; // ISO timestamp

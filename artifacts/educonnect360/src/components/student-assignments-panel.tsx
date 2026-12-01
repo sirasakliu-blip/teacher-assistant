@@ -6,7 +6,11 @@ import {
   getSubmissionForStudent,
   submitAssignment,
 } from "@/lib/firestore";
-import type { Assignment, Submission } from "@/types";
+import {
+  ClassroomAttachmentList,
+  ClassroomAttachmentUploader,
+} from "@/components/classroom-attachments";
+import type { Assignment, AttachmentFile, Submission } from "@/types";
 
 const STATUS_META: Record<string, { label: string; className: string; icon: string }> = {
   submitted: { label: "ส่งแล้ว", className: "bg-emerald-500/10 text-emerald-600", icon: "fa-circle-check" },
@@ -85,9 +89,10 @@ export function StudentAssignmentsPanel({
         return (
           <div key={a.id} className="glass-panel rounded-2xl p-5 text-left">
             <div className="flex items-start justify-between gap-3 mb-2">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="font-bold text-foreground truncate">{a.title}</p>
                 <p className="text-sm text-muted-foreground line-clamp-2">{a.description}</p>
+                <ClassroomAttachmentList attachments={a.attachments} compact />
               </div>
               <span className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${meta.className}`}>
                 <i className={`fa-solid ${meta.icon}`} /> {meta.label}
@@ -145,12 +150,12 @@ function SubmitAssignmentModal({
 }) {
   const { toast } = useToast();
   const [content, setContent] = useState(existing?.content ?? "");
-  const [fileName, setFileName] = useState(existing?.fileName ?? "");
+  const [attachments, setAttachments] = useState<AttachmentFile[]>(existing?.attachments ?? []);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit() {
-    if (!content.trim() && !fileName.trim()) {
-      toast({ variant: "destructive", title: "กรุณาพิมพ์คำตอบหรือแนบไฟล์ก่อนส่งงาน" });
+    if (!content.trim() && attachments.length === 0) {
+      toast({ variant: "destructive", title: "กรุณาพิมพ์คำตอบหรือแนบไฟล์งานก่อนส่ง" });
       return;
     }
     setSubmitting(true);
@@ -162,7 +167,8 @@ function SubmitAssignmentModal({
         studentName,
         dueDate: assignment.dueDate,
         content: content.trim() || null,
-        fileName: fileName.trim() || null,
+        fileName: attachments[0]?.name ?? null,
+        attachments,
       });
       toast({ title: "ส่งงานสำเร็จ" });
       onSubmitted();
@@ -177,47 +183,54 @@ function SubmitAssignmentModal({
     }
   }
 
-  function handleMockAttach() {
-    setFileName(`${assignment.title.slice(0, 12).replace(/\s+/g, "_")}_งานของ${studentName}.pdf`);
-  }
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/75 backdrop-blur-md animate-fade-in-up">
-      <div className="rounded-3xl p-6 sm:p-8 w-full max-w-lg bg-card text-card-foreground border border-border shadow-2xl relative z-10 text-left">
-        <div className="flex items-center justify-between mb-6">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="rounded-2xl p-6 sm:p-7 w-full max-w-lg bg-card text-card-foreground border border-border shadow-2xl relative z-10 text-left max-h-[92vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold text-foreground">{assignment.title}</h2>
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
           >
             <i className="fa-solid fa-xmark" />
           </button>
         </div>
-        <p className="text-sm text-muted-foreground mb-5">{assignment.description}</p>
+        <p className="text-sm text-muted-foreground mb-3 whitespace-pre-line">{assignment.description}</p>
 
-        <label className="block text-sm font-semibold text-foreground mb-2">พิมพ์คำตอบ</label>
+        {assignment.attachments && assignment.attachments.length > 0 && (
+          <div className="mb-4 p-3 rounded-xl bg-muted/50 border border-border">
+            <p className="text-xs font-semibold text-foreground mb-1.5 flex items-center gap-1.5">
+              <i className="fa-solid fa-folder-open text-primary" />
+              เอกสารประกอบจากครูผู้สอน
+            </p>
+            <ClassroomAttachmentList attachments={assignment.attachments} />
+          </div>
+        )}
+
+        <label className="block text-sm font-semibold text-foreground mb-2">พิมพ์คำตอบ / ข้อความส่งครู</label>
         <textarea
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          rows={4}
-          placeholder="พิมพ์คำตอบของคุณที่นี่..."
-          className="w-full px-4 py-3 rounded-xl bg-background/60 border border-border focus:outline-none focus:ring-2 focus:ring-ring text-foreground resize-none mb-4"
+          rows={3}
+          placeholder="พิมพ์คำตอบหรือหมายเหตุเพิ่มเติมที่นี่..."
+          className="w-full px-4 py-3 rounded-xl bg-background/60 border border-border focus:outline-none focus:ring-2 focus:ring-ring text-foreground resize-none mb-4 text-sm"
         />
 
-        <label className="block text-sm font-semibold text-foreground mb-2">หรือแนบไฟล์ (จำลอง)</label>
-        <div className="flex items-center gap-3 mb-6">
-          <button
-            type="button"
-            onClick={handleMockAttach}
-            className="px-4 py-2.5 rounded-xl glass-panel text-sm font-semibold text-foreground hover:bg-white/60 dark:hover:bg-black/20 transition-all flex items-center gap-2"
-          >
-            <i className="fa-solid fa-paperclip" /> แนบไฟล์
-          </button>
-          {fileName && (
-            <span className="text-sm text-muted-foreground truncate flex items-center gap-1.5">
-              <i className="fa-solid fa-file" /> {fileName}
-            </span>
-          )}
+        <div className="mb-6">
+          <ClassroomAttachmentUploader
+            attachments={attachments}
+            onChange={setAttachments}
+            folderPath={`submissions/${assignment.id}/${studentId}`}
+            label="แนบไฟล์งานที่จะส่งครู (รูปถ่ายการบ้าน / PDF / เอกสาร / ลิงก์)"
+            disabled={submitting}
+          />
         </div>
 
         <button

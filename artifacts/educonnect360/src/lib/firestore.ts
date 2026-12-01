@@ -40,6 +40,7 @@ import type {
   AdminWhitelist,
   Announcement,
   Assignment,
+  AttachmentFile,
   Attendance,
   AttendanceStatus,
   Class,
@@ -1123,6 +1124,7 @@ function mapAssignmentDoc(id: string, data: Record<string, unknown>): Assignment
     description: data.description as string,
     dueDate: data.dueDate as string,
     maxScore: data.maxScore as number,
+    attachments: Array.isArray(data.attachments) ? (data.attachments as AttachmentFile[]) : [],
     createdAt: tsToISO(data.createdAt),
   };
 }
@@ -1136,6 +1138,7 @@ function mapSubmissionDoc(id: string, data: Record<string, unknown>): Submission
     studentName: (data.studentName as string) || "",
     content: (data.content as string | null) ?? null,
     fileName: (data.fileName as string | null) ?? null,
+    attachments: Array.isArray(data.attachments) ? (data.attachments as AttachmentFile[]) : [],
     status: ((data.status as Submission["status"]) || "submitted"),
     score: (data.score as number | null) ?? null,
     submittedAt: tsToISO(data.submittedAt),
@@ -1150,6 +1153,7 @@ export async function createAssignment(input: {
   description: string;
   dueDate: string;
   maxScore: number;
+  attachments?: AttachmentFile[];
 }): Promise<Assignment> {
   const database = requireDb();
   const ref = await addDoc(collection(database, "assignments"), {
@@ -1159,6 +1163,7 @@ export async function createAssignment(input: {
     description: input.description,
     dueDate: input.dueDate,
     maxScore: input.maxScore,
+    attachments: input.attachments ?? [],
     createdAt: serverTimestamp(),
   });
   const snap = await getDoc(ref);
@@ -1235,6 +1240,7 @@ export async function submitAssignment(input: {
   dueDate: string;
   content?: string | null;
   fileName?: string | null;
+  attachments?: AttachmentFile[];
 }): Promise<Submission> {
   const database = requireDb();
   const existing = await getDocs(
@@ -1245,13 +1251,16 @@ export async function submitAssignment(input: {
     ),
   );
   const isLate = new Date(input.dueDate + "T23:59:59") < new Date();
+  const attachments = input.attachments ?? [];
+  const resolvedFileName = input.fileName ?? attachments[0]?.name ?? null;
   const payload = {
     assignmentId: input.assignmentId,
     classId: input.classId,
     studentId: input.studentId,
     studentName: input.studentName,
     content: input.content ?? null,
-    fileName: input.fileName ?? null,
+    fileName: resolvedFileName,
+    attachments,
     status: isLate ? "late" : "submitted",
     submittedAt: serverTimestamp(),
   };

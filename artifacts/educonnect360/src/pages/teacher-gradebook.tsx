@@ -12,6 +12,7 @@ import {
 } from "@/lib/firestore";
 import { parseExcelOrCsv, exportToExcel } from "@/lib/excel-helper";
 import { TeacherNav } from "@/components/teacher-nav";
+import { ClassroomAttachmentList } from "@/components/classroom-attachments";
 import type { Assignment, Class, Submission, User } from "@/types";
 
 const STATUS_META: Record<string, { label: string; className: string; icon: string }> = {
@@ -267,8 +268,9 @@ export default function TeacherGradebook() {
               </div>
               <h1 className="text-2xl font-extrabold text-foreground">{assignment.title}</h1>
               {assignment.description && (
-                <p className="text-sm text-muted-foreground mt-1">{assignment.description}</p>
+                <p className="text-sm text-muted-foreground mt-1 whitespace-pre-line">{assignment.description}</p>
               )}
+              <ClassroomAttachmentList attachments={assignment.attachments} />
             </div>
 
             {/* Excel Actions for Teachers */}
@@ -363,17 +365,22 @@ export default function TeacherGradebook() {
                       <i className={`fa-solid ${meta.icon}`} /> {meta.label}
                     </span>
 
-                    <span className="text-xs text-muted-foreground truncate max-w-[10rem]">
-                      {submission?.fileName ? (
-                        <span className="inline-flex items-center gap-1.5 text-primary hover:underline">
+                    <div className="text-xs text-muted-foreground space-y-1 min-w-0">
+                      {submission?.attachments && submission.attachments.length > 0 ? (
+                        <ClassroomAttachmentList attachments={submission.attachments} compact />
+                      ) : submission?.fileName ? (
+                        <span className="inline-flex items-center gap-1.5 text-primary truncate max-w-[10rem]">
                           <i className="fa-solid fa-paperclip" /> {submission.fileName}
                         </span>
-                      ) : submission?.content ? (
-                        <span className="italic">"{submission.content.slice(0, 20)}"</span>
-                      ) : (
+                      ) : null}
+                      {submission?.content ? (
+                        <p className="italic text-[11px] line-clamp-2 text-foreground/80" title={submission.content}>
+                          &ldquo;{submission.content}&rdquo;
+                        </p>
+                      ) : !(submission?.attachments && submission.attachments.length > 0) && !submission?.fileName ? (
                         <span className="text-muted-foreground/60">— ยังไม่มีไฟล์ —</span>
-                      )}
-                    </span>
+                      ) : null}
+                    </div>
 
                     {/* Direct Score Entry (works for all students with or without online submission) */}
                     <div className="flex items-center justify-end sm:justify-start gap-2">
