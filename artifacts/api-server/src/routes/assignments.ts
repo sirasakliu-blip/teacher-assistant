@@ -170,6 +170,10 @@ router.post("/assignments", async (req, res) => {
 
 router.post("/assignments/:assignmentId/submissions", async (req, res) => {
   try {
+    const role = String(req.headers["x-user-role"] || "").toLowerCase();
+    if (role && role !== "student" && role !== "teacher" && role !== "admin") {
+      return res.status(403).json({ error: "Forbidden: Student, Teacher, or Admin role required" });
+    }
     const { assignmentId } = req.params;
     const contentType = String(req.headers["content-type"] || "");
 

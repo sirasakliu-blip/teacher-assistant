@@ -3,7 +3,7 @@ import { pgTable, text, timestamp } from "drizzle-orm/pg-core";
 export const schoolsTable = pgTable("schools", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
-  driveCredentials: text("drive_credentials"),
+  driveFolderUrl: text("drive_folder_url"),
   driveRootFolderId: text("drive_root_folder_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

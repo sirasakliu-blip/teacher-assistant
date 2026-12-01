@@ -3,9 +3,8 @@ import { eq } from "drizzle-orm";
 import { db, schoolsTable } from "@workspace/db";
 import {
   createFolder,
-  decryptDriveCredentials,
-  encryptDriveCredentials,
-  getDriveClient,
+  extractDriveFolderId,
+  testFolderAccess,
   uploadFile,
 } from "../lib/googleDrive";
 
@@ -45,33 +44,22 @@ router.get("/school/drive-settings", requireSchoolAdmin, async (req: AdminAuthRe
 
     const [school] = await db
       .select({
-        driveCredentials: schoolsTable.driveCredentials,
+        driveFolderUrl: schoolsTable.driveFolderUrl,
         driveRootFolderId: schoolsTable.driveRootFolderId,
       })
       .from(schoolsTable)
       .where(eq(schoolsTable.id, schoolId))
       .limit(1);
 
-    if (!school || !school.driveCredentials) {
-      return res.status(200).json({
-        connected: false,
-        clientEmail: null,
-        rootFolderId: school?.driveRootFolderId || null,
-      });
-    }
-
-    let clientEmail: string | null = null;
-    try {
-      const parsed = decryptDriveCredentials(school.driveCredentials);
-      clientEmail = parsed.client_email || null;
-    } catch {
-      clientEmail = null;
-    }
+    const rootFolderId = school?.driveRootFolderId || null;
+    const driveFolderUrl =
+      school?.driveFolderUrl ||
+      (rootFolderId ? `https://drive.google.com/drive/folders/${rootFolderId}` : null);
 
     return res.status(200).json({
-      connected: Boolean(clientEmail),
-      clientEmail,
-      rootFolderId: school.driveRootFolderId || null,
+      connected: Boolean(rootFolderId),
+      driveFolderUrl,
+      rootFolderId,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to load Google Drive settings";
@@ -83,42 +71,22 @@ router.post("/school/drive-settings", requireSchoolAdmin, async (req: AdminAuthR
   try {
     const schoolId = resolveSchoolId(req);
     const schoolName = String(req.body?.schoolName || "School").trim();
-    const rootFolderId = String(req.body?.rootFolderId || "").trim();
-    const rawServiceAccount = req.body?.serviceAccountJson;
+    const rawUrlOrId = String(req.body?.driveFolderUrl || req.body?.rootFolderId || "").trim();
 
     if (!schoolId) {
       return res.status(400).json({ error: "schoolId is required" });
     }
+
+    const rootFolderId = extractDriveFolderId(rawUrlOrId);
     if (!rootFolderId) {
-      return res.status(400).json({ error: "rootFolderId is required" });
-    }
-
-    let parsedJson: Record<string, unknown>;
-    let jsonString: string;
-    try {
-      if (typeof rawServiceAccount === "string") {
-        jsonString = rawServiceAccount.trim();
-        parsedJson = JSON.parse(jsonString) as Record<string, unknown>;
-      } else if (rawServiceAccount && typeof rawServiceAccount === "object") {
-        parsedJson = rawServiceAccount as Record<string, unknown>;
-        jsonString = JSON.stringify(parsedJson);
-      } else {
-        return res.status(400).json({ error: "serviceAccountJson is required" });
-      }
-    } catch {
-      return res.status(400).json({ error: "Invalid Service Account JSON format" });
-    }
-
-    const clientEmail = typeof parsedJson.client_email === "string" ? parsedJson.client_email.trim() : "";
-    const privateKey = typeof parsedJson.private_key === "string" ? parsedJson.private_key.trim() : "";
-
-    if (!clientEmail || !privateKey) {
       return res.status(400).json({
-        error: "Service Account JSON must include both client_email and private_key",
+        error: "ลิงก์โฟลเดอร์ Google Drive ไม่ถูกต้อง กรุณาวางลิงก์โฟลเดอร์ที่แชร์ไว้",
       });
     }
 
-    const encrypted = encryptDriveCredentials(jsonString);
+    const driveFolderUrl = rawUrlOrId.startsWith("http")
+      ? rawUrlOrId
+      : `https://drive.google.com/drive/folders/${rootFolderId}`;
 
     const [existing] = await db
       .select({ id: schoolsTable.id })
@@ -130,7 +98,7 @@ router.post("/school/drive-settings", requireSchoolAdmin, async (req: AdminAuthR
       await db
         .update(schoolsTable)
         .set({
-          driveCredentials: encrypted,
+          driveFolderUrl,
           driveRootFolderId: rootFolderId,
           updatedAt: new Date(),
         })
@@ -139,7 +107,7 @@ router.post("/school/drive-settings", requireSchoolAdmin, async (req: AdminAuthR
       await db.insert(schoolsTable).values({
         id: schoolId,
         name: schoolName,
-        driveCredentials: encrypted,
+        driveFolderUrl,
         driveRootFolderId: rootFolderId,
       });
     }
@@ -147,7 +115,7 @@ router.post("/school/drive-settings", requireSchoolAdmin, async (req: AdminAuthR
     return res.status(200).json({
       success: true,
       connected: true,
-      clientEmail,
+      driveFolderUrl,
       rootFolderId,
     });
   } catch (err) {
@@ -163,82 +131,46 @@ router.post("/school/drive-test", requireSchoolAdmin, async (req: AdminAuthReque
       return res.status(400).json({ success: false, error: "schoolId is required" });
     }
 
-    const [school] = await db
-      .select({
-        driveRootFolderId: schoolsTable.driveRootFolderId,
-        driveCredentials: schoolsTable.driveCredentials,
-      })
-      .from(schoolsTable)
-      .where(eq(schoolsTable.id, schoolId))
-      .limit(1);
+    const rawInput = String(req.body?.driveFolderUrl || req.body?.rootFolderId || "").trim();
+    let targetFolderId = rawInput ? extractDriveFolderId(rawInput) : null;
 
-    if (!school?.driveCredentials) {
-      return res.status(400).json({
-        success: false,
-        error: "Google Drive credentials are not saved for this school",
-      });
+    if (!targetFolderId) {
+      const [school] = await db
+        .select({
+          driveRootFolderId: schoolsTable.driveRootFolderId,
+        })
+        .from(schoolsTable)
+        .where(eq(schoolsTable.id, schoolId))
+        .limit(1);
+      targetFolderId = school?.driveRootFolderId || null;
     }
 
-    const targetFolderId = String(req.body?.rootFolderId || school.driveRootFolderId || "").trim();
     if (!targetFolderId) {
       return res.status(400).json({
         success: false,
-        error: "Root Folder ID is not configured",
+        error: "กรุณาระบุลิงก์โฟลเดอร์ Google Drive ของโรงเรียนก่อนทดสอบการเชื่อมต่อ",
       });
     }
 
-    const drive = await getDriveClient(schoolId);
-    const response = await drive.files.get({
-      fileId: targetFolderId,
-      fields: "id, name, mimeType",
-      supportsAllDrives: true,
-    });
-
-    if (response.data.mimeType !== "application/vnd.google-apps.folder") {
-      return res.status(400).json({
-        success: false,
-        error: "The provided Root Folder ID does not point to a Google Drive folder",
-      });
-    }
-
+    const result = await testFolderAccess(targetFolderId);
     return res.status(200).json({
       success: true,
-      folderName: response.data.name || targetFolderId,
+      rootFolderId: targetFolderId,
+      folderName: result.folderName,
     });
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Failed to verify access to Google Drive folder";
+      err instanceof Error
+        ? err.message
+        : "ไม่สามารถเข้าถึงโฟลเดอร์ Google Drive ได้ กรุณาตรวจสอบสิทธิ์ผู้แก้ไข (Editor)";
     return res.status(400).json({ success: false, error: message });
   }
 });
 
-async function findOrCreateFolder(
-  drive: Awaited<ReturnType<typeof getDriveClient>>,
-  schoolId: string,
-  folderName: string,
-  parentId: string,
-): Promise<string> {
-  try {
-    const escapedName = folderName.replace(/'/g, "\\'");
-    const existing = await drive.files.list({
-      q: `name = '${escapedName}' and '${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
-      fields: "files(id, name)",
-      supportsAllDrives: true,
-      includeItemsFromAllDrives: true,
-    });
-    if (existing.data.files && existing.data.files[0]?.id) {
-      return existing.data.files[0].id;
-    }
-    return await createFolder(schoolId, folderName, parentId);
-  } catch {
-    return parentId;
-  }
-}
-
 /**
  * POST /api/school/drive-backup
- * Uploads a lightweight UTF-8 .csv or .txt backup file into
- * Backups/<subFolder> inside the school's Google Drive root folder.
+ * Uploads a lightweight UTF-8 .csv or .txt backup file into Backups/<subFolder>
+ * inside the school's shared Google Drive folder via Google Apps Script.
  */
 router.post("/school/drive-backup", requireSchoolAdmin, async (req: AdminAuthRequest, res) => {
   try {
@@ -260,24 +192,22 @@ router.post("/school/drive-backup", requireSchoolAdmin, async (req: AdminAuthReq
 
     const [school] = await db
       .select({
-        driveCredentials: schoolsTable.driveCredentials,
         driveRootFolderId: schoolsTable.driveRootFolderId,
       })
       .from(schoolsTable)
       .where(eq(schoolsTable.id, schoolId))
       .limit(1);
 
-    if (!school || !school.driveCredentials || !school.driveRootFolderId) {
+    if (!school?.driveRootFolderId) {
       return res.status(400).json({
         success: false,
         error: "Google Drive is not configured for this school",
       });
     }
 
-    const drive = await getDriveClient(schoolId);
-    const backupRootId = await findOrCreateFolder(drive, schoolId, "Backups", school.driveRootFolderId);
+    const backupRootId = await createFolder(schoolId, "Backups", school.driveRootFolderId);
     const targetFolderId = rawSubFolder
-      ? await findOrCreateFolder(drive, schoolId, rawSubFolder, backupRootId)
+      ? await createFolder(schoolId, rawSubFolder, backupRootId)
       : backupRootId;
 
     const safeFileName = rawFileName || `backup_${Date.now()}.${format}`;

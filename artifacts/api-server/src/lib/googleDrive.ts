@@ -1,179 +1,145 @@
-import crypto from "node:crypto";
-import { Readable } from "node:stream";
-import { eq } from "drizzle-orm";
-import { google, type drive_v3 } from "googleapis";
-import { db, schoolsTable } from "@workspace/db";
+/**
+ * Google Drive integration via Google Apps Script Web App (`APPS_SCRIPT_DRIVE_URL`).
+ * Schools only provide a shared Drive Folder URL (Editor access) — no Service Account JSON needed.
+ */
 
-const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
+export function extractDriveFolderId(input: string): string | null {
+  const trimmed = String(input || "").trim();
+  if (!trimmed) return null;
 
-interface ServiceAccountCredentials {
-  client_email: string;
-  private_key: string;
-  [key: string]: unknown;
+  // Match /folders/<ID>
+  const folderMatch = trimmed.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (folderMatch?.[1]) return folderMatch[1];
+
+  // Match ?id=<ID> or &id=<ID>
+  const queryMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (queryMatch?.[1]) return queryMatch[1];
+
+  // Raw Drive Folder ID (typically 20+ alphanumeric/-/_ chars, no slashes or spaces)
+  if (/^[a-zA-Z0-9_-]{10,}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
 }
 
-function getEncryptionKeyBuffer(): Buffer {
-  const rawKey = process.env.DRIVE_ENCRYPTION_KEY;
-  if (!rawKey) {
-    throw new Error("DRIVE_ENCRYPTION_KEY environment variable is not set");
-  }
-  if (/^[0-9a-fA-F]{64}$/.test(rawKey)) {
-    return Buffer.from(rawKey, "hex");
-  }
-  return crypto.createHash("sha256").update(rawKey, "utf8").digest();
+interface AppsScriptResponse {
+  ok?: boolean;
+  success?: boolean;
+  error?: string;
+  folderId?: string;
+  folderName?: string;
+  fileId?: string;
+  fileUrl?: string;
+  webViewLink?: string;
 }
 
-export function encryptDriveCredentials(plainJson: string): string {
-  const key = getEncryptionKeyBuffer();
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([cipher.update(plainJson, "utf8"), cipher.final()]);
-  const authTag = cipher.getAuthTag();
-  return `${iv.toString("hex")}:${authTag.toString("hex")}:${encrypted.toString("hex")}`;
-}
+async function callAppsScriptDrive(payload: Record<string, unknown>): Promise<AppsScriptResponse> {
+  const scriptUrl = (process.env.APPS_SCRIPT_DRIVE_URL || "").trim();
+  const secret = (process.env.APPS_SCRIPT_DRIVE_SECRET || "").trim();
 
-export function decryptDriveCredentials(encryptedPayload: string): ServiceAccountCredentials {
-  const key = getEncryptionKeyBuffer();
-  const parts = encryptedPayload.split(":");
-
-  let decrypted: string;
-  if (parts.length === 3) {
-    const [ivHex, authTagHex, cipherHex] = parts;
-    const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivHex, "hex"));
-    decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
-    decrypted = Buffer.concat([
-      decipher.update(Buffer.from(cipherHex, "hex")),
-      decipher.final(),
-    ]).toString("utf8");
-  } else if (parts.length === 2) {
-    const [ivHex, cipherHex] = parts;
-    const decipher = crypto.createDecipheriv("aes-256-cbc", key, Buffer.from(ivHex, "hex"));
-    decrypted = Buffer.concat([
-      decipher.update(Buffer.from(cipherHex, "hex")),
-      decipher.final(),
-    ]).toString("utf8");
-  } else {
-    throw new Error("Invalid encrypted Google Drive credentials format");
+  if (!scriptUrl) {
+    throw new Error("APPS_SCRIPT_DRIVE_URL environment variable is not configured");
   }
 
-  const parsed = JSON.parse(decrypted) as ServiceAccountCredentials;
-  if (!parsed.client_email || !parsed.private_key) {
-    throw new Error("Decrypted Google Drive credentials are missing client_email or private_key");
-  }
-  return parsed;
-}
-
-export async function getDriveClient(schoolId: string): Promise<drive_v3.Drive> {
-  const [school] = await db
-    .select({
-      id: schoolsTable.id,
-      driveCredentials: schoolsTable.driveCredentials,
-    })
-    .from(schoolsTable)
-    .where(eq(schoolsTable.id, schoolId))
-    .limit(1);
-
-  if (!school) {
-    throw new Error(`School not found: ${schoolId}`);
-  }
-  if (!school.driveCredentials) {
-    throw new Error(`Google Drive is not configured for school: ${schoolId}`);
-  }
-
-  const credentials = decryptDriveCredentials(school.driveCredentials);
-  const auth = new google.auth.GoogleAuth({
-    credentials,
-    scopes: [DRIVE_SCOPE],
+  const res = await fetch(scriptUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      token: secret,
+      ...payload,
+    }),
   });
 
-  return google.drive({ version: "v3", auth });
+  const rawText = await res.text().catch(() => "");
+  let data: AppsScriptResponse = {};
+  try {
+    data = rawText ? (JSON.parse(rawText) as AppsScriptResponse) : {};
+  } catch {
+    throw new Error(
+      `ไม่สามารถเชื่อมต่อ Google Apps Script ได้ (HTTP ${res.status}) กรุณาตรวจสอบ APPS_SCRIPT_DRIVE_URL และการ Deploy แบบ Anyone`,
+    );
+  }
+
+  if (!res.ok || data.ok === false || data.success === false) {
+    const rawErr = data.error || `Google Apps Script request failed (HTTP ${res.status})`;
+    if (/permission|access|denied|unauthorized|forbidden|editor|สิทธิ์/i.test(rawErr)) {
+      throw new Error(
+        "ไม่สามารถเข้าถึงโฟลเดอร์ Google Drive ได้ กรุณาตรวจสอบว่าได้ตั้งค่าแชร์โฟลเดอร์เป็น 'ทุกคนที่มีลิงก์ -> ผู้แก้ไข (Editor)' แล้ว",
+      );
+    }
+    throw new Error(rawErr);
+  }
+
+  return data;
+}
+
+export async function testFolderAccess(
+  rootFolderId: string,
+): Promise<{ folderName: string }> {
+  const data = await callAppsScriptDrive({
+    action: "test",
+    rootFolderId,
+  });
+  return {
+    folderName: data.folderName || rootFolderId,
+  };
 }
 
 export async function createFolder(
-  schoolId: string,
+  _schoolId: string,
   name: string,
   parentFolderId?: string,
 ): Promise<string> {
-  const drive = await getDriveClient(schoolId);
-  const response = await drive.files.create({
-    requestBody: {
-      name,
-      mimeType: "application/vnd.google-apps.folder",
-      ...(parentFolderId ? { parents: [parentFolderId] } : {}),
-    },
-    fields: "id",
-    supportsAllDrives: true,
+  const data = await callAppsScriptDrive({
+    action: "createFolder",
+    parentFolderId: parentFolderId || "",
+    folderName: name,
   });
 
-  const folderId = response.data.id;
+  const folderId = data.folderId;
   if (!folderId) {
-    throw new Error("Google Drive did not return a folder ID");
+    throw new Error("Apps Script did not return a folderId");
   }
   return folderId;
 }
 
 export async function uploadFile(
-  schoolId: string,
+  _schoolId: string,
   buffer: Buffer,
   fileName: string,
   mimeType: string,
   folderId?: string,
 ): Promise<{ fileId: string; webViewLink: string }> {
-  const drive = await getDriveClient(schoolId);
-  const uploadResponse = await drive.files.create({
-    requestBody: {
-      name: fileName,
-      ...(folderId ? { parents: [folderId] } : {}),
-    },
-    media: {
-      mimeType,
-      body: Readable.from(buffer),
-    },
-    fields: "id, webViewLink",
-    supportsAllDrives: true,
+  const base64Data = buffer.toString("base64");
+  const data = await callAppsScriptDrive({
+    action: "uploadFile",
+    folderId: folderId || "",
+    fileName,
+    mimeType,
+    base64Data,
   });
 
-  const fileId = uploadResponse.data.id;
+  const fileId = data.fileId;
   if (!fileId) {
-    throw new Error("Google Drive did not return a file ID");
-  }
-
-  try {
-    await drive.permissions.create({
-      fileId,
-      requestBody: {
-        type: "anyone",
-        role: "reader",
-      },
-      supportsAllDrives: true,
-    });
-  } catch (permErr) {
-    // Some Google Workspace domains restrict public "anyone" sharing; keep the uploaded file usable internally.
-    console.warn(`Could not set public reader permission on Drive file ${fileId}:`, permErr);
+    throw new Error("Apps Script did not return a fileId");
   }
 
   const webViewLink =
-    uploadResponse.data.webViewLink || `https://drive.google.com/file/d/${fileId}/view`;
+    data.fileUrl || data.webViewLink || `https://drive.google.com/file/d/${fileId}/view`;
 
   return { fileId, webViewLink };
 }
 
-export async function trashFolder(schoolId: string, folderId: string): Promise<void> {
-  const drive = await getDriveClient(schoolId);
+export async function trashFolder(_schoolId: string, itemId: string): Promise<void> {
   try {
-    await drive.files.update({
-      fileId: folderId,
-      requestBody: { trashed: true },
-      supportsAllDrives: true,
+    await callAppsScriptDrive({
+      action: "trash",
+      itemId,
     });
-  } catch (err: unknown) {
-    const status =
-      (err as { code?: number; status?: number; response?: { status?: number } })?.code ??
-      (err as { status?: number })?.status ??
-      (err as { response?: { status?: number } })?.response?.status;
-    if (status === 404) {
-      return;
-    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (/404|not found/i.test(msg)) return;
     throw err;
   }
 }
