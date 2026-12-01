@@ -61,7 +61,7 @@ export default function TeacherClass() {
         setCls(found);
         if (found) {
           const [stats, todaySession, studentList] = await Promise.all([
-            getClassAttendanceRate(found.id, found.studentIds.length),
+            getClassAttendanceRate(found.id, (found.studentIds || []).length),
             getTodaySessionForClass(found.id),
             getClassStudents(found),
           ]);

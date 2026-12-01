@@ -40,6 +40,7 @@ import { AdminCreateClassModal } from "@/components/admin-create-class-modal";
 import { SchoolAiAgentsManager } from "@/components/school-ai-agents-manager";
 import { SchoolDriveSettingsCard } from "@/components/school-drive-settings-card";
 import { AdminSubstituteAlertsCard } from "@/components/admin-substitute-alerts-card";
+import { AdminGradesPromotionTab } from "@/components/admin-grades-promotion-tab";
 import { useThemeToggle } from "@/components/teacher-nav";
 
 export default function AdminDashboard() {
@@ -48,7 +49,7 @@ export default function AdminDashboard() {
   const { isDark, toggleTheme } = useThemeToggle();
 
   const [activeTab, setActiveTab] = useState<
-    "invites" | "whitelist" | "users" | "schedules" | "import-students" | "classes" | "langmind" | "drive"
+    "invites" | "whitelist" | "users" | "schedules" | "import-students" | "classes" | "langmind" | "drive" | "grades-promotion"
   >("invites");
 
   // Tab: LangMind Integration state
@@ -326,6 +327,9 @@ export default function AdminDashboard() {
       loadUsersAndTokens();
     } else if (activeTab === "classes") {
       loadSchoolClasses();
+      if (users.length === 0) loadUsersAndTokens();
+    } else if (activeTab === "grades-promotion") {
+      if (schoolClasses.length === 0) loadSchoolClasses();
       if (users.length === 0) loadUsersAndTokens();
     } else if (activeTab === "langmind") {
       loadLangMind();
@@ -1258,6 +1262,21 @@ export default function AdminDashboard() {
           >
             <i className="fa-brands fa-google-drive" />
             <span>พื้นที่เก็บข้อมูล (Drive)</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "grades-promotion"}
+            onClick={() => setActiveTab("grades-promotion")}
+            className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
+              activeTab === "grades-promotion"
+                ? "border-primary text-primary font-semibold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <i className="fa-solid fa-graduation-cap" />
+            <span>จัดการเกรด & เลื่อนชั้น</span>
           </button>
         </div>
 
@@ -3192,6 +3211,14 @@ export default function AdminDashboard() {
           <div className="space-y-6 animate-fade-in">
             <SchoolDriveSettingsCard />
           </div>
+        )}
+
+        {/* TAB 9: GRADES & PROMOTION */}
+        {activeTab === "grades-promotion" && (
+          <AdminGradesPromotionTab
+            schoolUsers={users}
+            schoolClasses={schoolClasses}
+          />
         )}
       </main>
 

@@ -138,14 +138,19 @@ export async function uploadFile(
     throw new Error("Google Drive did not return a file ID");
   }
 
-  await drive.permissions.create({
-    fileId,
-    requestBody: {
-      type: "anyone",
-      role: "reader",
-    },
-    supportsAllDrives: true,
-  });
+  try {
+    await drive.permissions.create({
+      fileId,
+      requestBody: {
+        type: "anyone",
+        role: "reader",
+      },
+      supportsAllDrives: true,
+    });
+  } catch (permErr) {
+    // Some Google Workspace domains restrict public "anyone" sharing; keep the uploaded file usable internally.
+    console.warn(`Could not set public reader permission on Drive file ${fileId}:`, permErr);
+  }
 
   const webViewLink =
     uploadResponse.data.webViewLink || `https://drive.google.com/file/d/${fileId}/view`;

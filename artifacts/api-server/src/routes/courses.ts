@@ -8,13 +8,29 @@ const router: IRouter = Router();
 
 router.post("/courses", async (req, res) => {
   try {
-    const { id, schoolId, courseCode, courseName, name, gradeLevel, teacherId } = req.body ?? {};
+    const role = String(req.headers["x-user-role"] || "").toLowerCase();
+    if (role && role !== "admin" && role !== "teacher") {
+      return res.status(403).json({ error: "Forbidden: Teacher or Admin role required" });
+    }
+
+    const { id, schoolId, courseCode, courseName, name, gradeLevel, teacherId, credits } =
+      req.body ?? {};
     const resolvedName = String(courseName ?? name ?? "").trim();
     const resolvedCode = String(courseCode ?? "").trim();
-    const resolvedSchoolId = String(schoolId ?? "").trim();
+    const headerSchoolId = String(req.headers["x-school-id"] || "").trim();
+    const resolvedSchoolId = String(schoolId ?? headerSchoolId).trim();
+
+    if (headerSchoolId && resolvedSchoolId && headerSchoolId !== resolvedSchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school course creation denied" });
+    }
 
     if (!resolvedSchoolId || !resolvedName) {
       return res.status(400).json({ error: "schoolId and courseName are required" });
+    }
+
+    const parsedCredits = credits !== undefined && credits !== null ? Number(credits) : 1.0;
+    if (!Number.isFinite(parsedCredits) || parsedCredits <= 0) {
+      return res.status(400).json({ error: "credits must be a positive number" });
     }
 
     const [school] = await db
@@ -37,6 +53,7 @@ router.post("/courses", async (req, res) => {
         schoolId: resolvedSchoolId,
         name: resolvedName,
         gradeLevel: gradeLevel ? String(gradeLevel) : null,
+        credits: parsedCredits,
         teacherId: teacherId ? String(teacherId) : null,
         driveFolderId,
       })
@@ -51,7 +68,13 @@ router.post("/courses", async (req, res) => {
 
 router.delete("/courses/:courseId", async (req, res) => {
   try {
+    const role = String(req.headers["x-user-role"] || "").toLowerCase();
+    if (role && role !== "admin" && role !== "teacher") {
+      return res.status(403).json({ error: "Forbidden: Teacher or Admin role required" });
+    }
+
     const { courseId } = req.params;
+    const headerSchoolId = String(req.headers["x-school-id"] || "").trim();
 
     const [course] = await db
       .select({
@@ -65,6 +88,10 @@ router.delete("/courses/:courseId", async (req, res) => {
 
     if (!course) {
       return res.status(404).json({ error: "Course not found" });
+    }
+
+    if (headerSchoolId && course.schoolId !== headerSchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school course deletion denied" });
     }
 
     if (course.driveFolderId) {

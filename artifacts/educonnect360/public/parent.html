@@ -560,35 +560,45 @@
       }
 
       async function fsGetDoc(collectionId, docId) {
-        const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${collectionId}/${encodeURIComponent(docId)}?key=${FIREBASE_API_KEY}`;
-        const res = await fetch(url);
-        if (!res.ok) return null;
-        const json = await res.json();
-        return unmarshalDoc(json);
+        try {
+          const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${collectionId}/${encodeURIComponent(docId)}?key=${FIREBASE_API_KEY}`;
+          const res = await fetch(url);
+          if (!res.ok) return null;
+          const json = await res.json();
+          return unmarshalDoc(json);
+        } catch {
+          return null;
+        }
       }
 
       async function fsQueryEq(collectionId, fieldPath, stringVal) {
-        const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents:runQuery?key=${FIREBASE_API_KEY}`;
-        const body = {
-          structuredQuery: {
-            from: [{ collectionId }],
-            where: {
-              fieldFilter: {
-                field: { fieldPath },
-                op: "EQUAL",
-                value: { stringValue: String(stringVal) }
+        try {
+          const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents:runQuery?key=${FIREBASE_API_KEY}`;
+          const body = {
+            structuredQuery: {
+              from: [{ collectionId }],
+              where: {
+                fieldFilter: {
+                  field: { fieldPath },
+                  op: "EQUAL",
+                  value: { stringValue: String(stringVal) }
+                }
               }
             }
-          }
-        };
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
-        });
-        if (!res.ok) return [];
-        const rows = await res.json();
-        return rows.filter((r) => r.document).map((r) => unmarshalDoc(r.document));
+          };
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+          });
+          if (!res.ok) return [];
+          const rows = await res.json();
+          return Array.isArray(rows)
+            ? rows.filter((r) => r.document).map((r) => unmarshalDoc(r.document))
+            : [];
+        } catch {
+          return [];
+        }
       }
 
       /* ---------------- Name & Grade Parsing ---------------- */

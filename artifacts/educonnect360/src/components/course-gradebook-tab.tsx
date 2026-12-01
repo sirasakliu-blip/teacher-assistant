@@ -341,7 +341,11 @@ export function CourseGradebookTab({
           if (!entry) return Promise.resolve();
           return fetch(`/api/courses/${encodeURIComponent(cls.id)}/grades/calculate`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              "x-user-role": "teacher",
+              "x-school-id": cls.schoolId || "",
+            },
             body: JSON.stringify({
               studentId: s.id,
               academicYear,

@@ -58,13 +58,19 @@ function requireSchoolAdmin(req: AdminAuthRequest, res: Response, next: NextFunc
   return next();
 }
 
-router.post("/courses/:courseId/grades/calculate", async (req, res) => {
+router.post("/courses/:courseId/grades/calculate", async (req: AdminAuthRequest, res) => {
   try {
-    const { courseId } = req.params;
+    const role = String(req.user?.role || req.headers["x-user-role"] || "").toLowerCase();
+    if (role && role !== "admin" && role !== "teacher") {
+      return res.status(403).json({ error: "Forbidden: Teacher or Admin role required" });
+    }
+
+    const courseId = String(req.params.courseId || "").trim();
     const body = req.body ?? {};
     const studentId = String(body.studentId ?? "").trim();
     const academicYear = String(body.academicYear ?? "").trim();
     const semester = String(body.semester ?? "").trim();
+    const headerSchoolId = String(req.user?.schoolId || req.headers["x-school-id"] || "").trim();
 
     if (!studentId || !academicYear || !semester) {
       return res.status(400).json({
@@ -82,6 +88,10 @@ router.post("/courses/:courseId/grades/calculate", async (req, res) => {
       return res.status(404).json({ error: "Course not found" });
     }
 
+    if (headerSchoolId && course.schoolId !== headerSchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school grade access denied" });
+    }
+
     // Load or initialize course grade config
     let [config] = await db
       .select()
@@ -96,6 +106,22 @@ router.post("/courses/:courseId/grades/calculate", async (req, res) => {
       .limit(1);
 
     if (!config) {
+      const fW = Number(body.formativeWeight ?? 70);
+      const mW = Number(body.midtermWeight ?? 15);
+      const fnW = Number(body.finalWeight ?? 15);
+      if (
+        !Number.isFinite(fW) ||
+        !Number.isFinite(mW) ||
+        !Number.isFinite(fnW) ||
+        fW < 0 ||
+        mW < 0 ||
+        fnW < 0 ||
+        Math.round((fW + mW + fnW) * 100) / 100 !== 100
+      ) {
+        return res.status(400).json({
+          error: "formativeWeight, midtermWeight, and finalWeight must sum to 100",
+        });
+      }
       const [inserted] = await db
         .insert(courseGradeConfigsTable)
         .values({
@@ -103,9 +129,9 @@ router.post("/courses/:courseId/grades/calculate", async (req, res) => {
           courseId,
           academicYear,
           semester,
-          formativeWeight: Number(body.formativeWeight ?? 70),
-          midtermWeight: Number(body.midtermWeight ?? 15),
-          finalWeight: Number(body.finalWeight ?? 15),
+          formativeWeight: fW,
+          midtermWeight: mW,
+          finalWeight: fnW,
           isLocked: false,
         })
         .returning();
@@ -165,7 +191,11 @@ router.post("/courses/:courseId/grades/calculate", async (req, res) => {
         const scoreByAssignment = new Map<string, number>();
         for (const sub of submissions) {
           if (sub.score !== null && sub.score !== undefined) {
-            scoreByAssignment.set(sub.assignmentId, sub.score);
+            const prev = scoreByAssignment.get(sub.assignmentId);
+            scoreByAssignment.set(
+              sub.assignmentId,
+              prev === undefined ? sub.score : Math.max(prev, sub.score),
+            );
           }
         }
 
@@ -245,9 +275,12 @@ router.post("/courses/:courseId/grades/calculate", async (req, res) => {
   }
 });
 
-router.get("/students/:studentId/transcript", async (req, res) => {
+router.get("/students/:studentId/transcript", async (req: AdminAuthRequest, res) => {
   try {
-    const { studentId } = req.params;
+    const studentId = String(req.params.studentId || "").trim();
+    const schoolId = String(
+      req.user?.schoolId || req.headers["x-school-id"] || req.query?.schoolId || "",
+    ).trim();
 
     const rows = await db
       .select({
@@ -267,7 +300,14 @@ router.get("/students/:studentId/transcript", async (req, res) => {
       })
       .from(studentGradesTable)
       .innerJoin(coursesTable, eq(studentGradesTable.courseId, coursesTable.id))
-      .where(eq(studentGradesTable.studentId, studentId));
+      .where(
+        schoolId
+          ? and(
+              eq(studentGradesTable.studentId, studentId),
+              eq(coursesTable.schoolId, schoolId),
+            )
+          : eq(studentGradesTable.studentId, studentId),
+      );
 
     const termMap = new Map<
       string,
@@ -371,51 +411,53 @@ router.post("/school/grades/lock", requireSchoolAdmin, async (req: AdminAuthRequ
       });
     }
 
-    for (const cId of courseIds) {
-      const [existing] = await db
-        .select({ id: courseGradeConfigsTable.id })
-        .from(courseGradeConfigsTable)
+    await db.transaction(async (tx) => {
+      for (const cId of courseIds) {
+        const [existing] = await tx
+          .select({ id: courseGradeConfigsTable.id })
+          .from(courseGradeConfigsTable)
+          .where(
+            and(
+              eq(courseGradeConfigsTable.courseId, cId),
+              eq(courseGradeConfigsTable.academicYear, academicYear),
+              eq(courseGradeConfigsTable.semester, semester),
+            ),
+          )
+          .limit(1);
+
+        if (existing) {
+          await tx
+            .update(courseGradeConfigsTable)
+            .set({ isLocked, updatedAt: new Date() })
+            .where(eq(courseGradeConfigsTable.id, existing.id));
+        } else {
+          await tx.insert(courseGradeConfigsTable).values({
+            id: crypto.randomUUID(),
+            courseId: cId,
+            academicYear,
+            semester,
+            formativeWeight: 70,
+            midtermWeight: 15,
+            finalWeight: 15,
+            isLocked,
+          });
+        }
+      }
+
+      await tx
+        .update(studentGradesTable)
+        .set({
+          status: isLocked ? "locked" : "published",
+          updatedAt: new Date(),
+        })
         .where(
           and(
-            eq(courseGradeConfigsTable.courseId, cId),
-            eq(courseGradeConfigsTable.academicYear, academicYear),
-            eq(courseGradeConfigsTable.semester, semester),
+            inArray(studentGradesTable.courseId, courseIds),
+            eq(studentGradesTable.academicYear, academicYear),
+            eq(studentGradesTable.semester, semester),
           ),
-        )
-        .limit(1);
-
-      if (existing) {
-        await db
-          .update(courseGradeConfigsTable)
-          .set({ isLocked, updatedAt: new Date() })
-          .where(eq(courseGradeConfigsTable.id, existing.id));
-      } else {
-        await db.insert(courseGradeConfigsTable).values({
-          id: crypto.randomUUID(),
-          courseId: cId,
-          academicYear,
-          semester,
-          formativeWeight: 70,
-          midtermWeight: 15,
-          finalWeight: 15,
-          isLocked,
-        });
-      }
-    }
-
-    await db
-      .update(studentGradesTable)
-      .set({
-        status: isLocked ? "locked" : "published",
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          inArray(studentGradesTable.courseId, courseIds),
-          eq(studentGradesTable.academicYear, academicYear),
-          eq(studentGradesTable.semester, semester),
-        ),
-      );
+        );
+    });
 
     return res.status(200).json({
       success: true,
@@ -426,6 +468,132 @@ router.post("/school/grades/lock", requireSchoolAdmin, async (req: AdminAuthRequ
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to update grade lock status";
+    return res.status(500).json({ error: message });
+  }
+});
+
+const PROMOTE_NEXT_GRADE: Record<string, string> = {
+  "อ.2": "อ.3",
+  "ป.1": "ป.2",
+  "ป.2": "ป.3",
+  "ป.3": "ป.4",
+  "ป.4": "ป.5",
+  "ป.5": "ป.6",
+  "ป.6": "graduated_p6",
+  "ม.1": "ม.2",
+  "ม.2": "ม.3",
+  "ม.3": "graduated_m3",
+  "ม.4": "ม.5",
+  "ม.5": "ม.6",
+  "ม.6": "graduated",
+  "ปวช.1": "ปวช.2",
+  "ปวช.2": "ปวช.3",
+  "ปวช.3": "graduated_vc3",
+  "ปวส.1": "ปวส.2",
+  "ปวส.2": "graduated_hd2",
+};
+
+const GRADUATING_BASE_GRADES = new Set(["ป.6", "ม.3", "ม.6", "ปวช.3", "ปวส.2"]);
+
+router.post("/school/promote-students", requireSchoolAdmin, async (req: AdminAuthRequest, res) => {
+  try {
+    const schoolId = String(
+      req.user?.schoolId || req.headers["x-school-id"] || req.body?.schoolId || "",
+    ).trim();
+    const academicYear = String(req.body?.academicYear ?? "").trim();
+    const excludeStudentIds = new Set<string>(
+      Array.isArray(req.body?.excludeStudentIds)
+        ? req.body.excludeStudentIds.map((id: unknown) => String(id))
+        : [],
+    );
+    const inputStudents: Array<{ studentId: string; gradeLevel: string }> = Array.isArray(
+      req.body?.students,
+    )
+      ? req.body.students
+      : [];
+
+    if (!schoolId || !academicYear) {
+      return res.status(400).json({ error: "schoolId and academicYear are required" });
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const schoolCourses = await tx
+        .select({ id: coursesTable.id })
+        .from(coursesTable)
+        .where(eq(coursesTable.schoolId, schoolId));
+
+      const courseIds = schoolCourses.map((c) => c.id);
+      const failingStudentIds = new Set<string>();
+
+      if (courseIds.length > 0) {
+        const gradeRows = await tx
+          .select({
+            studentId: studentGradesTable.studentId,
+            grade: studentGradesTable.grade,
+          })
+          .from(studentGradesTable)
+          .where(
+            and(
+              inArray(studentGradesTable.courseId, courseIds),
+              eq(studentGradesTable.academicYear, academicYear),
+            ),
+          );
+
+        for (const r of gradeRows) {
+          if (r.grade === "0" || r.grade === "ร" || r.grade === "มส") {
+            failingStudentIds.add(r.studentId);
+          }
+        }
+      }
+
+      const promotions = inputStudents.map((stu) => {
+        const raw = String(stu.gradeLevel || "").trim();
+        const [base, room] = raw.split("/");
+        const isHeld =
+          excludeStudentIds.has(stu.studentId) ||
+          (GRADUATING_BASE_GRADES.has(base) && failingStudentIds.has(stu.studentId));
+        if (isHeld) {
+          const isGradGrade = GRADUATING_BASE_GRADES.has(base);
+          return {
+            studentId: stu.studentId,
+            fromGrade: raw,
+            toGrade: isGradGrade ? `ตกค้าง (เดิม ${raw})` : raw,
+            status: isGradGrade ? "incomplete_curriculum" : "held",
+          };
+        }
+        const nextBase = PROMOTE_NEXT_GRADE[base];
+        const nextGrade = !nextBase
+          ? raw
+          : nextBase.startsWith("graduated")
+            ? nextBase
+            : room
+              ? `${nextBase}/${room}`
+              : nextBase;
+        return {
+          studentId: stu.studentId,
+          fromGrade: raw,
+          toGrade: nextGrade,
+          status: nextBase?.startsWith("graduated") ? nextBase : "promoted",
+        };
+      });
+
+      return {
+        promotedCount: promotions.filter((p) => p.status === "promoted").length,
+        graduatedCount: promotions.filter((p) => p.status.startsWith("graduated")).length,
+        heldCount: promotions.filter((p) => p.status.startsWith("held")).length,
+        failingStudentIds: Array.from(failingStudentIds),
+        promotions,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      schoolId,
+      academicYear,
+      ...result,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to promote students";
     return res.status(500).json({ error: message });
   }
 });

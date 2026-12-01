@@ -187,7 +187,16 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
+    let body = {};
+    if (typeof req.body === "string") {
+      try {
+        body = JSON.parse(req.body || "{}");
+      } catch {
+        return res.status(400).json({ ok: false, error: "รูปแบบข้อมูล JSON ไม่ถูกต้อง" });
+      }
+    } else {
+      body = req.body || {};
+    }
     const token = String(body.channelAccessToken || DEFAULT_LINE_TOKEN || "").trim();
     const groupId = String(body.groupId || "").trim();
 

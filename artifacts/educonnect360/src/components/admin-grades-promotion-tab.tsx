@@ -76,9 +76,35 @@ export function AdminGradesPromotionTab({
   const [showPromoteConfirm, setShowPromoteConfirm] = useState(false);
   const [promoting, setPromoting] = useState(false);
 
-  const students = useMemo(
+  const allStudents = useMemo(
     () => schoolUsers.filter((u) => u.role === "student"),
     [schoolUsers],
+  );
+
+  const incompleteGraduates = useMemo(
+    () =>
+      allStudents.filter((u) => {
+        const anyU = u as unknown as Record<string, unknown>;
+        return (
+          anyU.graduationStatus === "ไม่จบหลักสูตรตามเกณฑ์" ||
+          (u.gradeLevel || "").startsWith("ตกค้าง")
+        );
+      }),
+    [allStudents],
+  );
+
+  const students = useMemo(
+    () =>
+      allStudents.filter((u) => {
+        const anyU = u as unknown as Record<string, unknown>;
+        return (
+          anyU.graduationStatus !== "ไม่จบหลักสูตรตามเกณฑ์" &&
+          anyU.graduationStatus !== "จบการศึกษา" &&
+          !(u.gradeLevel || "").startsWith("ตกค้าง") &&
+          u.gradeLevel !== "จบการศึกษา"
+        );
+      }),
+    [allStudents],
   );
 
   // Count students per grade across all Thai school levels
@@ -249,9 +275,13 @@ export function AdminGradesPromotionTab({
             const { next, graduated } = getNextGradeLevel(stu.gradeLevel || "");
 
             if (isExcluded) {
+              const prevRoom = (stu.gradeLevel || "").replace(/^ตกค้าง\s*\(เดิม\s*|\)$/g, "") || "-";
               await updateDoc(doc(db!, "users", stu.uid), {
-                graduationStatus: "ยังไม่ผ่านการเรียน",
+                gradeLevel: `ตกค้าง (เดิม ${prevRoom})`,
+                originalGradeLevel: prevRoom,
+                graduationStatus: "ไม่จบหลักสูตรตามเกณฑ์",
                 pendingGradeIssues: flagged?.issues || [],
+                incompleteAcademicYear: academicYear,
                 updatedAt: serverTimestamp(),
               }).catch(() => null);
               return;
@@ -259,6 +289,8 @@ export function AdminGradesPromotionTab({
 
             if (graduated) {
               await updateDoc(doc(db!, "users", stu.uid), {
+                gradeLevel: "จบการศึกษา",
+                originalGradeLevel: stu.gradeLevel || "",
                 graduationStatus: "จบการศึกษา",
                 pendingGradeIssues: [],
                 updatedAt: serverTimestamp(),
@@ -289,6 +321,10 @@ export function AdminGradesPromotionTab({
           schoolId,
           academicYear,
           excludeStudentIds,
+          students: students.map((s) => ({
+            studentId: s.uid || s.id,
+            gradeLevel: s.gradeLevel || "",
+          })),
         }),
       }).catch(() => null);
 
@@ -300,7 +336,7 @@ export function AdminGradesPromotionTab({
       setShowPromoteConfirm(false);
       toast({
         title: "ดำเนินการเลื่อนชั้นและตรวจสอบการจบช่วงชั้นสำเร็จ",
-        description: `อัปเดตสถานะนักเรียน ${students.length} คนเรียบร้อยแล้ว (ค้างจบเนื่องจากติด 0/ร/มส ${excludeStudentIds.length} คน)`,
+        description: `อัปเดตสถานะนักเรียน ${students.length} คนเรียบร้อยแล้ว (ย้ายไปกลุ่มตกค้าง/ไม่จบหลักสูตร ${excludeStudentIds.length} คน ไม่ปนกับรุ่นถัดไป)`,
       });
     } catch (err) {
       toast({
@@ -503,7 +539,7 @@ export function AdminGradesPromotionTab({
                       >
                         {checked
                           ? fs.isGraduatingGrade
-                            ? "ยังไม่จบการศึกษา (ค้างในระบบ)"
+                            ? "ย้ายไปกลุ่มตกค้าง / ไม่จบหลักสูตร"
                             : "ค้างในระบบ (ไม่เลื่อน)"
                           : "เลื่อนชั้นปกติ (ติดแก้ 0/ร/มส)"}
                       </Badge>
@@ -524,6 +560,78 @@ export function AdminGradesPromotionTab({
               เลื่อนชั้นปีการศึกษา / จบช่วงชั้น
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Card 3: นักเรียนตกค้าง / ผู้เรียนที่ไม่จบหลักสูตรตามเกณฑ์ (แยกออกจากรุ่นถัดไป) */}
+      <Card className="rounded-2xl border-rose-200 dark:border-rose-900/50 bg-card shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-base font-bold flex items-center gap-2 text-rose-700 dark:text-rose-400">
+            <i className="fa-solid fa-user-clock" />
+            นักเรียนตกค้าง / ผู้เรียนที่ไม่จบหลักสูตรตามเกณฑ์ ({incompleteGraduates.length} คน)
+          </CardTitle>
+          <CardDescription className="text-xs mt-1">
+            รายชื่อนักเรียนชั้นจบช่วงชั้น (ป.6, ม.3, ม.6, ปวช.3, ปวส.2) ที่ยังไม่ผ่านเกณฑ์จบหลักสูตร แยกไว้ต่างหากเพื่อไม่ให้ปนกับนักเรียนรุ่นถัดไปของครูที่ปรึกษา
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {incompleteGraduates.length === 0 ? (
+            <div className="p-4 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
+              ยังไม่มีรายชื่อนักเรียนตกค้าง / ไม่จบหลักสูตรตามเกณฑ์
+            </div>
+          ) : (
+            <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
+              {incompleteGraduates.map((stu) => {
+                const anyStu = stu as unknown as Record<string, unknown>;
+                const origRoom = String(anyStu.originalGradeLevel || stu.gradeLevel || "-");
+                const issues = Array.isArray(anyStu.pendingGradeIssues)
+                  ? (anyStu.pendingGradeIssues as string[])
+                  : [];
+                return (
+                  <div
+                    key={stu.uid || stu.id}
+                    className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs bg-rose-50/40 dark:bg-rose-950/10"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-foreground">
+                        {stu.fullName || stu.displayName}
+                        <span className="ml-2 font-mono font-normal text-muted-foreground">
+                          ({stu.studentId || stu.uid}) · เดิมชั้น {origRoom}
+                        </span>
+                      </p>
+                      {issues.length > 0 && (
+                        <p className="text-[11px] text-destructive mt-0.5 break-words">
+                          ติดค้าง: {issues.join(" · ")}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="shrink-0 text-xs"
+                      onClick={async () => {
+                        if (!db) return;
+                        await updateDoc(doc(db, "users", stu.uid || stu.id), {
+                          gradeLevel: "จบการศึกษา",
+                          graduationStatus: "จบการศึกษา",
+                          pendingGradeIssues: [],
+                          updatedAt: serverTimestamp(),
+                        });
+                        toast({
+                          title: "อนุมัติจบหลักสูตรเรียบร้อย",
+                          description: `${stu.fullName || stu.displayName} ผ่านเกณฑ์จบการศึกษาแล้ว`,
+                        });
+                      }}
+                    >
+                      <i className="fa-solid fa-check mr-1 text-emerald-600" />
+                      อนุมัติจบหลักสูตร
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </CardContent>
       </Card>
 

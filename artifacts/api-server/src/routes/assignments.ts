@@ -21,17 +21,29 @@ function readRawBodyBuffer(req: Request, maxBytes = 20 * 1024 * 1024): Promise<B
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
+    let settled = false;
+
     req.on("data", (chunk: Buffer) => {
+      if (settled) return;
       total += chunk.length;
       if (total > maxBytes) {
+        settled = true;
         reject(new Error("Uploaded file exceeds maximum allowed size (20 MB)"));
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
@@ -70,10 +82,10 @@ function parseMultipartInMemory(body: Buffer, contentType: string): ParsedMultip
       const headersRaw = part.subarray(0, sepIdx).toString("utf8");
       const contentBuf = part.subarray(sepIdx + 4);
       const nameMatch = headersRaw.match(/name="([^"]+)"/i);
-      const filenameMatch = headersRaw.match(/filename="([^"]+)"/i);
+      const filenameMatch = headersRaw.match(/filename="([^"]*)"/i);
       const typeMatch = headersRaw.match(/content-type:\s*([^\r\n]+)/i);
 
-      if (filenameMatch && !file) {
+      if (filenameMatch && filenameMatch[1] && !file) {
         file = {
           fileName: filenameMatch[1],
           mimeType: typeMatch ? typeMatch[1].trim() : "application/octet-stream",
@@ -92,12 +104,24 @@ function parseMultipartInMemory(body: Buffer, contentType: string): ParsedMultip
 
 router.post("/assignments", async (req, res) => {
   try {
+    const role = String(req.headers["x-user-role"] || "").toLowerCase();
+    if (role && role !== "admin" && role !== "teacher") {
+      return res.status(403).json({ error: "Forbidden: Teacher or Admin role required" });
+    }
+
     const { id, courseId, title, description, dueDate, maxScore } = req.body ?? {};
     const resolvedCourseId = String(courseId ?? "").trim();
     const resolvedTitle = String(title ?? "").trim();
+    const headerSchoolId = String(req.headers["x-school-id"] || "").trim();
 
     if (!resolvedCourseId || !resolvedTitle) {
       return res.status(400).json({ error: "courseId and title are required" });
+    }
+
+    const parsedMaxScore =
+      maxScore !== undefined && maxScore !== null ? Number(maxScore) : 100;
+    if (!Number.isFinite(parsedMaxScore) || parsedMaxScore <= 0) {
+      return res.status(400).json({ error: "maxScore must be a positive number" });
     }
 
     const [course] = await db
@@ -114,6 +138,10 @@ router.post("/assignments", async (req, res) => {
       return res.status(404).json({ error: "Parent course not found" });
     }
 
+    if (headerSchoolId && course.schoolId !== headerSchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school assignment creation denied" });
+    }
+
     let driveFolderId: string | null = null;
     if (course.driveFolderId) {
       driveFolderId = await createFolder(course.schoolId, resolvedTitle, course.driveFolderId);
@@ -128,7 +156,7 @@ router.post("/assignments", async (req, res) => {
         title: resolvedTitle,
         description: description ? String(description) : null,
         dueDate: dueDate ? String(dueDate) : null,
-        maxScore: typeof maxScore === "number" ? maxScore : Number(maxScore) || 100,
+        maxScore: Math.round(parsedMaxScore),
         driveFolderId,
       })
       .returning();
@@ -191,6 +219,11 @@ router.post("/assignments/:assignmentId/submissions", async (req, res) => {
 
     if (!row) {
       return res.status(404).json({ error: "Assignment not found" });
+    }
+
+    const headerSchoolId = String(req.headers["x-school-id"] || "").trim();
+    if (headerSchoolId && row.schoolId !== headerSchoolId) {
+      return res.status(403).json({ error: "Forbidden: Cross-school submission denied" });
     }
 
     let driveFileId: string | null = null;

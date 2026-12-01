@@ -194,6 +194,13 @@ router.post("/school/drive-test", requireSchoolAdmin, async (req: AdminAuthReque
       supportsAllDrives: true,
     });
 
+    if (response.data.mimeType !== "application/vnd.google-apps.folder") {
+      return res.status(400).json({
+        success: false,
+        error: "The provided Root Folder ID does not point to a Google Drive folder",
+      });
+    }
+
     return res.status(200).json({
       success: true,
       folderName: response.data.name || targetFolderId,
@@ -237,7 +244,10 @@ router.post("/school/drive-backup", requireSchoolAdmin, async (req: AdminAuthReq
   try {
     const schoolId = resolveSchoolId(req);
     const rawFileName = String(req.body?.fileName || "").trim();
-    const rawSubFolder = String(req.body?.subFolder || "").replace(/[\\/]/g, "").trim();
+    const rawSubFolder = String(req.body?.subFolder || "")
+      .replace(/[\\/'"]/g, "")
+      .replace(/\.\./g, "")
+      .trim();
     const format = req.body?.format === "txt" ? "txt" : "csv";
     const content = typeof req.body?.content === "string" ? req.body.content : "";
 

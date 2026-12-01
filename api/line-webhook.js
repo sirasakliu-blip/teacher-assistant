@@ -46,6 +46,7 @@ function getLiffUrl(tab = "", extraParams = {}) {
 
 function getScopedParentPortalUrl(groupId) {
   const base = WEB_BASE_URL.replace(/\/$/, "");
+  if (!groupId) return `${base}/parent-portal.html`;
   return `${base}/parent-portal.html?groupId=${encodeURIComponent(groupId)}`;
 }
 
@@ -244,13 +245,19 @@ async function firestoreSaveDoc(collectionName, docId, data) {
     const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${collectionName}/${encodeURIComponent(
       docId
     )}?key=${FIREBASE_API_KEY}`;
-    await fetch(url, {
+    const res = await fetch(url, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fields })
     });
+    if (!res.ok) {
+      console.error(`Firestore save failed (${res.status}) for ${collectionName}/${docId}`);
+      return false;
+    }
+    return true;
   } catch (err) {
     console.error(`Firestore save error for ${collectionName}/${docId}:`, err);
+    return false;
   }
 }
 async function findStudents(queryText) {
@@ -822,8 +829,9 @@ async function handler(req, res) {
     console.warn("Could not read langmind config from Firestore:", e);
   }
 
-  const events = req.body?.events || [];
+  const events = Array.isArray(req.body?.events) ? req.body.events : [];
   for (const event of events) {
+    if (!event || typeof event !== "object") continue;
     const replyToken = event.replyToken;
     const userId = event.source?.userId;
     const isGroup = event.source?.type === "group" || event.source?.type === "room";
@@ -1498,7 +1506,14 @@ async function handler(req, res) {
           const targetGroupId = pbParams.get("groupId") || groupId || "";
           const targetGrade = (pbParams.get("grade") || "").trim();
           const targetClassroom = (pbParams.get("classroom") || "").trim();
-          if (targetGroupId && targetGrade) {
+          if (!targetGroupId) {
+            await sendLineReply(replyToken, [
+              {
+                type: "text",
+                text: "คำสั่งตั้งค่ากลุ่มนี้ใช้งานได้เฉพาะภายในกลุ่ม LINE ประจำชั้นเรียนเท่านั้นครับ"
+              }
+            ]);
+          } else if (targetGrade) {
             await saveLineGroupBinding(targetGroupId, targetGrade, targetClassroom);
             await sendLineReply(replyToken, buildGroupBoundMessages(targetGroupId, targetGrade, targetClassroom));
           }
