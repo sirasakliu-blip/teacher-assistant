@@ -14,6 +14,7 @@ import { LeaveRequestModal } from "@/components/leave-request-modal";
 import { LeaveDocumentModal } from "@/components/leave-document-modal";
 import { ChangePasswordModal } from "@/components/change-password-modal";
 import { StudentSchedulePanel } from "@/components/student-schedule-panel";
+import { StudentTranscriptModal } from "@/components/student-transcript-modal";
 
 export default function StudentHome() {
   const { profile, logout } = useAuth();
@@ -31,6 +32,7 @@ export default function StudentHome() {
   const [showCreateLeave, setShowCreateLeave] = useState(false);
   const [viewingLeave, setViewingLeave] = useState<LeaveRequest | null>(null);
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(false);
 
   async function loadLeaves() {
     if (!profile) return;
@@ -177,6 +179,14 @@ export default function StudentHome() {
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setShowTranscript(true)}
+              className="h-10 px-4 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-xs sm:text-sm transition-colors duration-150 inline-flex items-center gap-2 cursor-pointer"
+            >
+              <i className="fa-solid fa-graduation-cap text-primary" />
+              <span>ผลการเรียน (GPA)</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowLeaveList(true)}
@@ -479,6 +489,17 @@ export default function StudentHome() {
         open={showChangePassword}
         onClose={() => setShowChangePassword(false)}
       />
+
+      {/* Modal ใบรายงานผลการเรียน (Transcript / GPA / GPAX) */}
+      {profile && (
+        <StudentTranscriptModal
+          open={showTranscript}
+          studentId={profile.id}
+          studentName={profile.displayName || profile.fullName}
+          studentCode={profile.studentId}
+          onClose={() => setShowTranscript(false)}
+        />
+      )}
     </div>
   );
 }

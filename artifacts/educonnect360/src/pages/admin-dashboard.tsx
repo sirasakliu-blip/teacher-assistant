@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo, useDeferredValue } from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -115,7 +115,10 @@ export default function AdminDashboard() {
   const [parentTokens, setParentTokens] = useState<ParentViewToken[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [userSearch, setUserSearch] = useState("");
+  const deferredUserSearch = useDeferredValue(userSearch);
   const [userRoleFilter, setUserRoleFilter] = useState<"all" | "student" | "teacher" | "admin">("all");
+  const [userPage, setUserPage] = useState(1);
+  const [usersPerPage, setUsersPerPage] = useState(30);
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
   const [togglingToken, setTogglingToken] = useState<string | null>(null);
   const [resettingTokenForStudent, setResettingTokenForStudent] = useState<string | null>(null);
@@ -912,22 +915,53 @@ export default function AdminDashboard() {
     return true;
   });
 
-  const studentCount = users.filter((u) => u.role === "student").length;
-  const teacherCount = users.filter((u) => u.role === "teacher").length;
-  const adminCount = users.filter((u) => u.role === "admin").length;
+  const { studentCount, teacherCount, adminCount } = useMemo(() => {
+    let stu = 0;
+    let tch = 0;
+    let adm = 0;
+    for (const u of users) {
+      if (u.role === "student") stu++;
+      else if (u.role === "teacher") tch++;
+      else if (u.role === "admin") adm++;
+    }
+    return { studentCount: stu, teacherCount: tch, adminCount: adm };
+  }, [users]);
 
-  const filteredUsers = users.filter((u) => {
-    const query = userSearch.toLowerCase();
-    const nameMatch = (u.fullName || u.displayName || "").toLowerCase().includes(query);
-    const emailMatch = (u.email || "").toLowerCase().includes(query);
-    const studentIdMatch = (u.studentId || "").toLowerCase().includes(query);
-    const roomMatch = (u.gradeLevel || "").toLowerCase().includes(query) || (u.advisorRoom || "").toLowerCase().includes(query);
-    const matchesSearch = nameMatch || emailMatch || studentIdMatch || roomMatch;
+  const parentTokenLookup = useMemo(() => {
+    const byUid = new Map<string, ParentViewToken>();
+    const byToken = new Map<string, ParentViewToken>();
+    for (const pt of parentTokens) {
+      if (pt.studentUid) byUid.set(pt.studentUid, pt);
+      if (pt.token) byToken.set(pt.token, pt);
+    }
+    return { byUid, byToken };
+  }, [parentTokens]);
 
-    if (!matchesSearch) return false;
-    if (userRoleFilter === "all") return true;
-    return u.role === userRoleFilter;
-  });
+  const filteredUsers = useMemo(() => {
+    const query = deferredUserSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      if (userRoleFilter !== "all" && u.role !== userRoleFilter) return false;
+      if (!query) return true;
+      const nameMatch = (u.fullName || u.displayName || "").toLowerCase().includes(query);
+      const emailMatch = (u.email || "").toLowerCase().includes(query);
+      const studentIdMatch = (u.studentId || "").toLowerCase().includes(query);
+      const roomMatch =
+        (u.gradeLevel || "").toLowerCase().includes(query) ||
+        (u.advisorRoom || "").toLowerCase().includes(query);
+      return nameMatch || emailMatch || studentIdMatch || roomMatch;
+    });
+  }, [users, deferredUserSearch, userRoleFilter]);
+
+  useEffect(() => {
+    setUserPage(1);
+  }, [deferredUserSearch, userRoleFilter, usersPerPage]);
+
+  const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / usersPerPage));
+  const safeUserPage = Math.min(userPage, totalUserPages);
+  const paginatedUsers = useMemo(() => {
+    const start = (safeUserPage - 1) * usersPerPage;
+    return filteredUsers.slice(start, start + usersPerPage);
+  }, [filteredUsers, safeUserPage, usersPerPage]);
 
   const unusedCount = invites.filter((i) => !i.isUsed).length;
   const usedCount = invites.filter((i) => i.isUsed).length;
@@ -1731,8 +1765,10 @@ export default function AdminDashboard() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-slate-700">
-                      {filteredUsers.map((u) => {
-                        const tokenInfo = parentTokens.find((pt) => pt.studentUid === u.id || pt.token === u.parentViewToken);
+                      {paginatedUsers.map((u) => {
+                        const tokenInfo =
+                          parentTokenLookup.byUid.get(u.id) ||
+                          (u.parentViewToken ? parentTokenLookup.byToken.get(u.parentViewToken) : undefined);
                         const isStudent = u.role === "student";
                         const isTeacher = u.role === "teacher";
                         const isAdmin = u.role === "admin";
@@ -1924,6 +1960,65 @@ export default function AdminDashboard() {
                       })}
                     </tbody>
                   </table>
+                  {/* Pagination Bar for Large User Lists (300+ users) */}
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 bg-slate-50/70 text-xs text-slate-600">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span>
+                        แสดง{" "}
+                        <strong className="text-slate-900">
+                          {(safeUserPage - 1) * usersPerPage + 1}–{Math.min(safeUserPage * usersPerPage, filteredUsers.length)}
+                        </strong>{" "}
+                        จากทั้งหมด <strong className="text-slate-900">{filteredUsers.length}</strong> รายการ
+                      </span>
+                      <select
+                        value={usersPerPage}
+                        onChange={(e) => setUsersPerPage(Number(e.target.value))}
+                        aria-label="จำนวนรายการต่อหน้า"
+                        className="h-7 px-2 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700"
+                      >
+                        <option value={30}>30 คน/หน้า</option>
+                        <option value={50}>50 คน/หน้า</option>
+                        <option value={100}>100 คน/หน้า</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={safeUserPage <= 1}
+                        onClick={() => setUserPage(1)}
+                        className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                      >
+                        หน้าแรก
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safeUserPage <= 1}
+                        onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                        className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                      >
+                        ก่อนหน้า
+                      </button>
+                      <span className="px-2 font-semibold text-slate-800">
+                        หน้า {safeUserPage} / {totalUserPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeUserPage >= totalUserPages}
+                        onClick={() => setUserPage((p) => Math.min(totalUserPages, p + 1))}
+                        className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                      >
+                        ถัดไป
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safeUserPage >= totalUserPages}
+                        onClick={() => setUserPage(totalUserPages)}
+                        className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                      >
+                        หน้าสุดท้าย
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -2405,7 +2500,7 @@ export default function AdminDashboard() {
                                   const next = { ...prev };
                                   for (const g of grp.grades) {
                                     if (!next[g] || next[g].length === 0) {
-                                      next[g] = [`${g}/1`, `${g}/2`];
+                                      next[g] = [g];
                                     }
                                   }
                                   return next;
@@ -2444,7 +2539,7 @@ export default function AdminDashboard() {
                                   [grade]:
                                     prev[grade] && prev[grade].length > 0
                                       ? prev[grade]
-                                      : [`${grade}/1`, `${grade}/2`],
+                                      : [grade],
                                 }));
                               }
                             }}
@@ -2464,7 +2559,20 @@ export default function AdminDashboard() {
                   {/* Rooms per Grade */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {schoolGradeLevels.map((grade) => {
-                      const rooms = schoolRoomsByGrade[grade] || [`${grade}/1`];
+                      const rooms =
+                        schoolRoomsByGrade[grade] && schoolRoomsByGrade[grade].length > 0
+                          ? schoolRoomsByGrade[grade]
+                          : [grade];
+                      const isSingleDefault = rooms.length === 1 && rooms[0] === grade;
+                      const nextRoomNumber = isSingleDefault
+                        ? 2
+                        : Math.max(
+                            0,
+                            ...rooms.map((r) => {
+                              const m = r.match(/\/(\d+)$/);
+                              return m ? parseInt(m[1], 10) : 0;
+                            }),
+                          ) + 1;
                       return (
                         <div
                           key={grade}
@@ -2472,26 +2580,31 @@ export default function AdminDashboard() {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-bold text-slate-800">
-                              ระดับชั้น {grade} ({rooms.length} ห้อง)
+                              ระดับชั้น {grade} ({isSingleDefault ? "ห้องเดียว" : `${rooms.length} ห้อง`})
                             </span>
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const nums = rooms.map((r) => {
-                                    const m = r.match(/\/(\d+)$/);
-                                    return m ? parseInt(m[1], 10) : 0;
-                                  });
-                                  const nextNum = Math.max(0, ...nums) + 1;
-                                  const newRoom = `${grade}/${nextNum}`;
-                                  setSchoolRoomsByGrade((prev) => ({
-                                    ...prev,
-                                    [grade]: [...rooms, newRoom],
-                                  }));
+                                  if (isSingleDefault) {
+                                    // First time splitting into multiple rooms: ม.1 -> ม.1/1, ม.1/2
+                                    setSchoolRoomsByGrade((prev) => ({
+                                      ...prev,
+                                      [grade]: [`${grade}/1`, `${grade}/2`],
+                                    }));
+                                  } else {
+                                    setSchoolRoomsByGrade((prev) => ({
+                                      ...prev,
+                                      [grade]: [...rooms, `${grade}/${nextRoomNumber}`],
+                                    }));
+                                  }
                                 }}
                                 className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
                               >
-                                <i className="fa-solid fa-plus text-[10px]" /> เพิ่มห้อง {grade}/{rooms.length + 1}
+                                <i className="fa-solid fa-plus text-[10px]" />{" "}
+                                {isSingleDefault
+                                  ? `เพิ่มห้อง (${grade}/1, ${grade}/2)`
+                                  : `เพิ่มห้อง ${grade}/${nextRoomNumber}`}
                               </button>
                               {schoolGradeLevels.length > 1 && (
                                 <button
@@ -2520,15 +2633,16 @@ export default function AdminDashboard() {
                                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700"
                               >
                                 <span>{rm}</span>
-                                {rooms.length > 1 && (
+                                {!isSingleDefault && (
                                   <button
                                     type="button"
-                                    onClick={() =>
+                                    onClick={() => {
+                                      const remaining = rooms.filter((x) => x !== rm);
                                       setSchoolRoomsByGrade((prev) => ({
                                         ...prev,
-                                        [grade]: rooms.filter((x) => x !== rm),
-                                      }))
-                                    }
+                                        [grade]: remaining.length <= 1 ? [grade] : remaining,
+                                      }));
+                                    }}
                                     className="text-slate-400 hover:text-rose-600 cursor-pointer"
                                     title={`ลบห้อง ${rm}`}
                                   >

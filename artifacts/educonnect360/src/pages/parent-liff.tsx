@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { signInAnonymously } from "firebase/auth";
-import { auth } from "@/lib/firebase";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase";
 import { useToast } from "@/hooks/use-toast";
 import { StudentSchedulePanel } from "@/components/student-schedule-panel";
 import {
@@ -40,6 +41,53 @@ type LiffTab =
   | "announcements"
   | "contact";
 
+interface LiffGradeRecord {
+  id: string;
+  courseId: string;
+  courseCode?: string;
+  courseName: string;
+  academicYear: string;
+  semester: string;
+  gradeLevel: string;
+  credits: number;
+  totalScore: number;
+  grade: string;
+}
+
+const GRADUATING_BASE_GRADES = new Set(["ป.6", "ม.3", "ม.6", "ปวช.3", "ปวส.2"]);
+const THAI_GRADE_ORDER = [
+  "อ.2", "อ.3",
+  "ป.1", "ป.2", "ป.3", "ป.4", "ป.5", "ป.6",
+  "ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6",
+  "ปวช.1", "ปวช.2", "ปวช.3",
+  "ปวส.1", "ปวส.2",
+];
+
+function isFailingGrade(grade: string): boolean {
+  const g = grade.trim();
+  return g === "0" || g === "ร" || g === "มส";
+}
+
+function gradeToNumeric(grade: string): number | null {
+  const g = grade.trim();
+  if (g === "ร" || g === "มส" || g === "") return null;
+  const n = Number(g);
+  return Number.isNaN(n) ? null : n;
+}
+
+function calcWeightedGpa(records: LiffGradeRecord[]): number | null {
+  let weighted = 0;
+  let totalCredits = 0;
+  for (const r of records) {
+    const num = gradeToNumeric(r.grade);
+    if (num === null) continue;
+    const cr = r.credits > 0 ? r.credits : 1;
+    weighted += num * cr;
+    totalCredits += cr;
+  }
+  return totalCredits > 0 ? weighted / totalCredits : null;
+}
+
 export default function ParentLiff() {
   const { toast } = useToast();
 
@@ -73,16 +121,41 @@ export default function ParentLiff() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [teacherContacts, setTeacherContacts] = useState<TeacherContact[]>([]);
   const [attendanceDetails, setAttendanceDetails] = useState<any | null>(null);
+  const [allStudentGrades, setAllStudentGrades] = useState<LiffGradeRecord[]>([]);
+  const [selectedGradeFilter, setSelectedGradeFilter] = useState<string>("all");
 
   async function loadStudentDetails(studentUid: string) {
     setLoadingDetails(true);
     try {
-      const [teachers, hwData, leaves, ann, att] = await Promise.all([
+      const gradesPromise = db
+        ? getDocs(query(collection(db, "student_grades"), where("studentId", "==", studentUid)))
+            .then((snap) =>
+              snap.docs.map((d) => {
+                const data = d.data();
+                return {
+                  id: d.id,
+                  courseId: String(data.courseId || ""),
+                  courseCode: data.courseCode ? String(data.courseCode) : undefined,
+                  courseName: String(data.courseName || "รายวิชา"),
+                  academicYear: String(data.academicYear || "ไม่ระบุปี"),
+                  semester: String(data.semester || "1"),
+                  gradeLevel: String(data.gradeLevel || ""),
+                  credits: Number(data.credits) || 1,
+                  totalScore: Number(data.totalScore) || 0,
+                  grade: String(data.grade || "-"),
+                } as LiffGradeRecord;
+              }),
+            )
+            .catch(() => [] as LiffGradeRecord[])
+        : Promise.resolve([] as LiffGradeRecord[]);
+
+      const [teachers, hwData, leaves, ann, att, gradeRecords] = await Promise.all([
         getTeacherContactsForStudent(studentUid),
         getStudentHomeworkDetailed(studentUid),
         getLeaveRequestsForStudent(studentUid),
         getAnnouncementsForStudent(studentUid),
         getDetailedStudentAttendance(studentUid),
+        gradesPromise,
       ]);
       setTeacherContacts(teachers);
       setHomeworkList(hwData.homeworkList);
@@ -90,12 +163,75 @@ export default function ParentLiff() {
       setLeaveRequests(leaves);
       setAnnouncements(ann);
       setAttendanceDetails(att);
+      setAllStudentGrades(gradeRecords);
+      setSelectedGradeFilter("all");
     } catch (err) {
       console.warn("Error loading student details:", err);
     } finally {
       setLoadingDetails(false);
     }
   }
+
+  // Group all historical grades by Year + Grade Level + Semester (ภาคเรียนที่ 1 / ภาคเรียนที่ 2)
+  const gradeHistorySummary = useMemo(() => {
+    const failingRecords = allStudentGrades.filter((r) => isFailingGrade(r.grade));
+    const gpax = calcWeightedGpa(allStudentGrades);
+
+    // Group by academicYear + baseGrade
+    const yearGroupMap = new Map<
+      string,
+      {
+        key: string;
+        academicYear: string;
+        gradeBase: string;
+        semesters: Map<string, LiffGradeRecord[]>;
+      }
+    >();
+
+    for (const rec of allStudentGrades) {
+      const gradeBase = (rec.gradeLevel || "").trim().split("/")[0] || "";
+      const key = `${rec.academicYear}__${gradeBase}`;
+      const existing = yearGroupMap.get(key) || {
+        key,
+        academicYear: rec.academicYear,
+        gradeBase,
+        semesters: new Map<string, LiffGradeRecord[]>(),
+      };
+      const semKey = rec.semester || "1";
+      const list = existing.semesters.get(semKey) || [];
+      list.push(rec);
+      existing.semesters.set(semKey, list);
+      yearGroupMap.set(key, existing);
+    }
+
+    const yearGroups = Array.from(yearGroupMap.values())
+      .sort((a, b) => {
+        const yearCmp = b.academicYear.localeCompare(a.academicYear, "th");
+        if (yearCmp !== 0) return yearCmp;
+        const ia = THAI_GRADE_ORDER.indexOf(a.gradeBase);
+        const ib = THAI_GRADE_ORDER.indexOf(b.gradeBase);
+        if (ia !== -1 && ib !== -1) return ib - ia;
+        return b.gradeBase.localeCompare(a.gradeBase, "th");
+      })
+      .map((grp) => ({
+        key: grp.key,
+        academicYear: grp.academicYear,
+        gradeBase: grp.gradeBase,
+        label: grp.gradeBase
+          ? `${grp.gradeBase} (ปีการศึกษา ${grp.academicYear})`
+          : `ปีการศึกษา ${grp.academicYear}`,
+        semesters: Array.from(grp.semesters.entries())
+          .sort(([s1], [s2]) => s1.localeCompare(s2, "th"))
+          .map(([semester, records]) => ({
+            semester,
+            records,
+            gpa: calcWeightedGpa(records),
+            failingCount: records.filter((r) => isFailingGrade(r.grade)).length,
+          })),
+      }));
+
+    return { failingRecords, gpax, yearGroups };
+  }, [allStudentGrades]);
 
   useEffect(() => {
     async function setup() {
@@ -588,8 +724,13 @@ export default function ParentLiff() {
                     activeTab === "attendance" ? "text-white" : "text-emerald-600"
                   }`}
                 />
-                <span className="text-xs font-bold leading-tight">เช็คชื่อ</span>
-                <span className="text-[10px] opacity-70">การเข้าเรียน</span>
+                <span className="text-xs font-bold leading-tight">การเข้าเรียน</span>
+                <span className="text-[10px] opacity-70">/ ผลการเรียน</span>
+                {gradeHistorySummary.failingRecords.length > 0 && (
+                  <span className="mt-0.5 px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-rose-600 text-white">
+                    ติด 0/ร/มส ({gradeHistorySummary.failingRecords.length})
+                  </span>
+                )}
               </button>
 
               <button
@@ -895,37 +1036,203 @@ export default function ParentLiff() {
                   </div>
                 )}
 
-                {/* Academic Grades Section */}
-                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                      <i className="fa-solid fa-graduation-cap text-emerald-600" />
-                      ผลการเรียนรายวิชา
-                    </h3>
-                    {currentSummary.gpa !== undefined && (
-                      <span className="text-xs font-bold text-slate-700 font-mono">
-                        เกรดเฉลี่ย: {Number(currentSummary.gpa).toFixed(2)}
+                {/* Academic Grades Section (All Years & Semesters + 0/ร/มส Alert) */}
+                <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <i className="fa-solid fa-graduation-cap text-emerald-600" />
+                        ผลการเรียนทุกปีการศึกษาและภาคเรียน
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        แสดงประวัติผลการเรียนทุกชั้นปี (ภาคเรียนที่ 1 และ 2) ตั้งแต่เข้าศึกษาในระบบ
+                      </p>
+                    </div>
+                    {(gradeHistorySummary.gpax !== null || currentSummary.gpa !== undefined) && (
+                      <span className="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 font-mono">
+                        GPAX สะสม:{" "}
+                        {gradeHistorySummary.gpax !== null
+                          ? gradeHistorySummary.gpax.toFixed(2)
+                          : Number(currentSummary.gpa).toFixed(2)}
                       </span>
                     )}
                   </div>
 
-                  {currentSummary.grades.length === 0 ? (
-                    <p className="text-xs text-slate-400 text-center py-4">ยังไม่มีข้อมูลเกรด</p>
-                  ) : (
-                    <div className="divide-y divide-slate-100 text-xs">
-                      {currentSummary.grades.map((g, idx) => (
-                        <div key={idx} className="py-2.5 flex items-center justify-between gap-2">
-                          <div className="flex-1 pr-2">
-                            <p className="font-bold text-slate-900 text-sm">{g.subjectName}</p>
-                            <p className="text-slate-400 text-[11px]">คะแนน: {g.score}/{g.maxScore}</p>
-                          </div>
-                          <div className="text-right">
-                            <span className="inline-block px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 font-bold text-sm border border-emerald-200">
-                              เกรด {g.grade}
-                            </span>
+                  {/* Prominent 0 / ร / มส Alert Banner for Parents */}
+                  {gradeHistorySummary.failingRecords.length > 0 && (() => {
+                    const currentBaseGrade = (currentSummary.gradeLevel || "").trim().split("/")[0];
+                    const isGraduating = GRADUATING_BASE_GRADES.has(currentBaseGrade);
+                    return (
+                      <div className="rounded-2xl border-2 border-rose-300 bg-rose-50/90 p-4 space-y-2">
+                        <div className="flex items-start gap-2.5">
+                          <i className="fa-solid fa-triangle-exclamation text-rose-600 text-base mt-0.5 shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-rose-900">
+                              แจ้งเตือนผลการเรียนติด &ldquo;0&rdquo;, &ldquo;ร&rdquo;, หรือ &ldquo;มส&rdquo; ({gradeHistorySummary.failingRecords.length} รายการ)
+                            </p>
+                            <p className="text-[11px] text-rose-800 mt-0.5 leading-relaxed">
+                              {isGraduating
+                                ? `นักเรียนอยู่ชั้นจบช่วงชั้น (${currentBaseGrade}) หากยังติด 0 / ร / มส จะยังไม่ผ่านเกณฑ์จบการศึกษาและค้างในระบบจนกว่าจะแก้ไขผ่านครบทุกรายวิชา`
+                                : "กรุณาติดตามให้นักเรียนติดต่อครูประจำวิชาเพื่อแก้ไขผลการเรียนที่ติดค้างให้ผ่าน"}
+                            </p>
                           </div>
                         </div>
-                      ))}
+                        <div className="space-y-1 pt-1">
+                          {gradeHistorySummary.failingRecords.map((fr) => (
+                            <div
+                              key={fr.id}
+                              className="flex items-center justify-between gap-2 bg-white/90 border border-rose-200 rounded-xl px-3 py-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-bold text-slate-900 truncate">{fr.courseName}</p>
+                                <p className="text-[10px] text-slate-500">
+                                  {fr.gradeLevel ? `ชั้น ${fr.gradeLevel} · ` : ""}ปีการศึกษา {fr.academicYear} ภาคเรียนที่ {fr.semester}
+                                </p>
+                              </div>
+                              <span className="shrink-0 px-2.5 py-0.5 rounded-lg bg-rose-600 text-white font-extrabold text-xs">
+                                ติด {fr.grade}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Year / Grade Level Filter Pills */}
+                  {gradeHistorySummary.yearGroups.length > 0 ? (
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedGradeFilter("all")}
+                          className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                            selectedGradeFilter === "all"
+                              ? "bg-emerald-600 text-white shadow-xs"
+                              : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          }`}
+                        >
+                          ทุกปีการศึกษา ({gradeHistorySummary.yearGroups.length} ปี)
+                        </button>
+                        {gradeHistorySummary.yearGroups.map((yg) => (
+                          <button
+                            key={yg.key}
+                            type="button"
+                            onClick={() => setSelectedGradeFilter(yg.key)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                              selectedGradeFilter === yg.key
+                                ? "bg-emerald-600 text-white shadow-xs"
+                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            }`}
+                          >
+                            {yg.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Grouped by Year/Grade -> Semester 1 & Semester 2 */}
+                      <div className="space-y-4">
+                        {gradeHistorySummary.yearGroups
+                          .filter((yg) => selectedGradeFilter === "all" || yg.key === selectedGradeFilter)
+                          .map((yg) => (
+                            <div
+                              key={yg.key}
+                              className="rounded-2xl border border-slate-200 bg-slate-50/50 overflow-hidden"
+                            >
+                              <div className="px-4 py-2.5 bg-slate-100/90 border-b border-slate-200 flex items-center justify-between">
+                                <span className="text-xs font-extrabold text-slate-800">
+                                  <i className="fa-solid fa-school text-emerald-600 mr-1.5" />
+                                  {yg.label}
+                                </span>
+                                <span className="text-[11px] text-slate-500">
+                                  {yg.semesters.length} ภาคเรียน
+                                </span>
+                              </div>
+
+                              <div className="divide-y divide-slate-200">
+                                {yg.semesters.map((sem) => (
+                                  <div key={`${yg.key}-${sem.semester}`} className="p-3.5 bg-white space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-xs font-bold text-slate-800">
+                                        ภาคเรียนที่ {sem.semester} / {yg.academicYear}
+                                      </span>
+                                      <div className="flex items-center gap-1.5">
+                                        {sem.failingCount > 0 && (
+                                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[10px]">
+                                            ติด 0/ร/มส {sem.failingCount} วิชา
+                                          </span>
+                                        )}
+                                        {sem.gpa !== null && (
+                                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono font-bold text-[11px]">
+                                            GPA: {sem.gpa.toFixed(2)}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="divide-y divide-slate-100 text-xs">
+                                      {sem.records.map((rec) => {
+                                        const failed = isFailingGrade(rec.grade);
+                                        return (
+                                          <div
+                                            key={rec.id}
+                                            className="py-2 flex items-center justify-between gap-2"
+                                          >
+                                            <div className="min-w-0 flex-1 pr-2">
+                                              <p className="font-semibold text-slate-900 truncate">
+                                                {rec.courseCode ? `${rec.courseCode} ` : ""}
+                                                {rec.courseName}
+                                              </p>
+                                              <p className="text-[11px] text-slate-400">
+                                                {rec.credits} หน่วยกิต &middot; คะแนนรวม {rec.totalScore}/100
+                                              </p>
+                                            </div>
+                                            <span
+                                              className={`shrink-0 inline-block px-2.5 py-1 rounded-xl font-bold text-xs border ${
+                                                failed
+                                                  ? "bg-rose-600 text-white border-rose-700"
+                                                  : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                              }`}
+                                            >
+                                              {failed ? `ติด ${rec.grade}` : `เกรด ${rec.grade}`}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  ) : currentSummary.grades.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-4">ยังไม่มีข้อมูลเกรดในระบบ</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 text-xs">
+                      {currentSummary.grades.map((g, idx) => {
+                        const failed = isFailingGrade(String(g.grade));
+                        return (
+                          <div key={idx} className="py-2.5 flex items-center justify-between gap-2">
+                            <div className="flex-1 pr-2">
+                              <p className="font-bold text-slate-900 text-sm">{g.subjectName}</p>
+                              <p className="text-slate-400 text-[11px]">คะแนน: {g.score}/{g.maxScore}</p>
+                            </div>
+                            <div className="text-right">
+                              <span
+                                className={`inline-block px-2.5 py-1 rounded-xl font-bold text-sm border ${
+                                  failed
+                                    ? "bg-rose-600 text-white border-rose-700"
+                                    : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                }`}
+                              >
+                                {failed ? `ติด ${g.grade}` : `เกรด ${g.grade}`}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

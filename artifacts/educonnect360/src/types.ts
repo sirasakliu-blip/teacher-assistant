@@ -248,6 +248,7 @@ export interface Submission {
   attachments?: AttachmentFile[];
   status: "submitted" | "late"; // "missing"/"pending" are derived, never stored
   score: number | null;
+  feedback?: string | null;
   submittedAt: string; // ISO timestamp
   gradedAt: string | null;
 }

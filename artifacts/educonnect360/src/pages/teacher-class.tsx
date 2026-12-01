@@ -13,15 +13,16 @@ import {
   updateOrSetStudentAttendance,
   batchSetAllAttendance,
   getClassStudents,
+  enrollStudentsByStudentIds,
 } from "@/lib/firestore";
 import { coverGradient } from "@/lib/covers";
 import { RiskTable } from "@/components/risk-table";
 import { TeacherAssignmentsPanel } from "@/components/assignments-panel";
-import { CreateStudentDialog } from "@/components/create-student-dialog";
 import { ClassLineConfigModal } from "@/components/class-line-config-modal";
+import { CourseGradebookTab } from "@/components/course-gradebook-tab";
 import type { Attendance, AttendanceStatus, Class, ClassSession } from "@/types";
 
-type TabId = "overview" | "assignments";
+type TabId = "overview" | "assignments" | "grades";
 
 export default function TeacherClass() {
   const { classId } = useParams<{ classId: string }>();
@@ -36,6 +37,8 @@ export default function TeacherClass() {
   const [starting, setStarting] = useState(false);
   const [tab, setTab] = useState<TabId>("overview");
   const [showAddStudent, setShowAddStudent] = useState(false);
+  const [enrollIdsInput, setEnrollIdsInput] = useState("");
+  const [enrollingStudents, setEnrollingStudents] = useState(false);
   const [showLineConfig, setShowLineConfig] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -200,6 +203,71 @@ export default function TeacherClass() {
     }
   }
 
+  async function handleEnrollByStudentIds(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cls) return;
+    const codes = enrollIdsInput
+      .split(/[\s,،;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (codes.length === 0) {
+      toast({
+        variant: "destructive",
+        title: "กรุณาระบุเลขประจำตัวนักเรียน",
+      });
+      return;
+    }
+
+    setEnrollingStudents(true);
+    try {
+      const result = await enrollStudentsByStudentIds(
+        cls.id,
+        codes,
+        cls.schoolId || profile?.schoolId,
+      );
+
+      if (result.added.length > 0) {
+        const refreshedClass = await getClassById(cls.id);
+        if (refreshedClass) {
+          setCls(refreshedClass);
+          const refreshedStudents = await getClassStudents(refreshedClass);
+          setStudents(refreshedStudents);
+        }
+      }
+
+      if (result.added.length > 0 && result.notFound.length === 0) {
+        toast({
+          title: `เพิ่มนักเรียนเข้าห้องสำเร็จ (${result.added.length} คน)`,
+          description: result.added.map((s) => `${s.studentId} ${s.fullName}`).join(", "),
+        });
+        setEnrollIdsInput("");
+        setShowAddStudent(false);
+      } else {
+        const msgParts: string[] = [];
+        if (result.added.length > 0) msgParts.push(`เพิ่มแล้ว ${result.added.length} คน`);
+        if (result.alreadyEnrolled.length > 0) {
+          msgParts.push(`อยู่ในห้องแล้ว: ${result.alreadyEnrolled.join(", ")}`);
+        }
+        if (result.notFound.length > 0) {
+          msgParts.push(`ไม่พบเลขประจำตัวในโรงเรียน: ${result.notFound.join(", ")} (กรุณาให้แอดมินเพิ่มบัญชีนักเรียนก่อน)`);
+        }
+        toast({
+          variant: result.added.length > 0 ? "default" : "destructive",
+          title: result.added.length > 0 ? "ดำเนินการเสร็จสิ้น (มีบางรายการไม่สำเร็จ)" : "ไม่พบเลขประจำตัวนักเรียนในโรงเรียน",
+          description: msgParts.join(" · "),
+        });
+      }
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "เพิ่มนักเรียนเข้าห้องไม่สำเร็จ",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setEnrollingStudents(false);
+    }
+  }
+
   const attendanceMap = useMemo(() => {
     const map = new Map<string, Attendance>();
     attendance.forEach((a) => {
@@ -328,6 +396,7 @@ export default function TeacherClass() {
             [
               { id: "overview" as const, label: "ภาพรวม", icon: "fa-chart-line" },
               { id: "assignments" as const, label: "การบ้าน", icon: "fa-file-pen" },
+              { id: "grades" as const, label: "ตัดเกรด / ผลการเรียน", icon: "fa-award" },
             ]
           ).map((t) => (
             <button
@@ -344,6 +413,10 @@ export default function TeacherClass() {
 
         {tab === "assignments" && profile && (
           <TeacherAssignmentsPanel cls={cls} teacherId={profile.id} />
+        )}
+
+        {tab === "grades" && (
+          <CourseGradebookTab cls={cls} students={students} />
         )}
 
         {tab === "overview" && (
@@ -664,20 +737,89 @@ export default function TeacherClass() {
         )}
       </main>
 
-      <CreateStudentDialog
-        open={showAddStudent}
-        onClose={() => setShowAddStudent(false)}
-        classId={cls.id}
-        defaultClassName={cls.gradeLevel}
-        onSuccess={async () => {
-          const found = await getClassById(classId);
-          setCls(found);
-          if (found) {
-            const studentList = await getClassStudents(found);
-            setStudents(studentList);
-          }
-        }}
-      />
+      {/* Modal: Add existing students to class by Student ID */}
+      {showAddStudent && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs"
+          onClick={() => !enrollingStudents && setShowAddStudent(false)}
+        >
+          <div
+            className="w-full max-w-md bg-card text-card-foreground border border-border rounded-2xl p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                  <i className="fa-solid fa-user-plus" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-foreground">
+                    เพิ่มนักเรียนเข้าห้องตามเลขประจำตัว
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    ดึงรายชื่อจากบัญชีนักเรียนที่แอดมินลงทะเบียนไว้ในโรงเรียน
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddStudent(false)}
+                className="w-8 h-8 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </div>
+
+            <form onSubmit={handleEnrollByStudentIds} className="space-y-4 text-xs">
+              <div className="space-y-1.5">
+                <label htmlFor="enroll-student-ids" className="font-semibold text-foreground block">
+                  เลขประจำตัวนักเรียน (ใส่ได้ทีละคนหรือหลายคนคั่นด้วยช่องว่าง / จุลภาค)
+                </label>
+                <textarea
+                  id="enroll-student-ids"
+                  rows={3}
+                  value={enrollIdsInput}
+                  onChange={(e) => setEnrollIdsInput(e.target.value)}
+                  placeholder="เช่น 67101, 67102, 67105 หรือพิมพ์ทีละบรรทัด"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-input bg-background text-foreground font-mono text-sm placeholder:text-muted-foreground"
+                  required
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  หากยังไม่พบรหัสนักเรียนในระบบ กรุณาแจ้งแอดมินโรงเรียนนำเข้าข้อมูลนักเรียนในหน้า Admin Console
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <button
+                  type="button"
+                  disabled={enrollingStudents}
+                  onClick={() => setShowAddStudent(false)}
+                  className="h-9 px-4 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={enrollingStudents}
+                  className="h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {enrollingStudents ? (
+                    <>
+                      <i className="fa-solid fa-circle-notch fa-spin" /> กำลังเพิ่ม...
+                    </>
+                  ) : (
+                    <>
+                      <i className="fa-solid fa-user-check" /> เพิ่มเข้าห้องเรียน
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Delete Class Confirmation Modal */}
       {showDeleteConfirm && (

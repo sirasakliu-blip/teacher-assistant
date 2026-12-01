@@ -1,11 +1,22 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { getClassesForTeacher, deleteClass, createClass } from "@/lib/firestore";
+
+const GRADUATING_BASE_GRADES = new Set(["ป.6", "ม.3", "ม.6", "ปวช.3", "ปวส.2"]);
+
+interface AdvisorFlaggedStudent {
+  studentId: string;
+  studentCode: string;
+  studentName: string;
+  gradeLevel: string;
+  issues: string[];
+}
 import { coverGradient } from "@/lib/covers";
 import { TeacherNav } from "@/components/teacher-nav";
-import { CreateStudentDialog } from "@/components/create-student-dialog";
 import { CreateClassModal } from "@/components/create-class-modal";
 import { TeacherProfileModal } from "@/components/teacher-profile-modal";
 import { StudentSchedulePanel } from "@/components/student-schedule-panel";
@@ -17,7 +28,6 @@ export default function TeacherHome() {
   const { toast } = useToast();
   const [classes, setClasses] = useState<Class[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showAddStudent, setShowAddStudent] = useState(false);
   const [showCreateClass, setShowCreateClass] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
   const [showAnnouncementModal, setShowAnnouncementModal] = useState(false);
@@ -25,8 +35,58 @@ export default function TeacherHome() {
   const [classToDelete, setClassToDelete] = useState<Class | null>(null);
   const [deletingClass, setDeletingClass] = useState(false);
   const [viewAllClasses, setViewAllClasses] = useState(false);
+  const [advisorFlagged, setAdvisorFlagged] = useState<AdvisorFlaggedStudent[]>([]);
 
   const advisorRoom = profile?.advisorRoom || profile?.gradeLevel || "ม.2/1";
+  const advisorBaseGrade = advisorRoom.trim().split("/")[0] || "";
+  const isGraduatingAdvisorRoom = GRADUATING_BASE_GRADES.has(advisorBaseGrade);
+
+  useEffect(() => {
+    const schoolId = profile?.schoolId;
+    if (!schoolId || !db || !advisorRoom) return;
+    let cancelled = false;
+
+    async function loadAdvisorFlagged() {
+      try {
+        const snap = await getDocs(
+          query(collection(db!, "student_grades"), where("schoolId", "==", schoolId)),
+        );
+        if (cancelled) return;
+        const map = new Map<string, AdvisorFlaggedStudent>();
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          const gradeVal = String(data.grade || "");
+          if (gradeVal !== "0" && gradeVal !== "ร" && gradeVal !== "มส") return;
+          const stuGrade = String(data.gradeLevel || "").trim();
+          const matchesRoom =
+            stuGrade === advisorRoom ||
+            (!advisorRoom.includes("/") && stuGrade.split("/")[0] === advisorBaseGrade);
+          if (!matchesRoom) return;
+
+          const sid = String(data.studentId || "");
+          if (!sid) return;
+          const existing = map.get(sid) || {
+            studentId: sid,
+            studentCode: String(data.studentCode || ""),
+            studentName: String(data.studentName || "นักเรียน"),
+            gradeLevel: stuGrade || advisorRoom,
+            issues: [],
+          };
+          const termTag = data.academicYear && data.semester ? ` (${data.academicYear}/${data.semester})` : "";
+          existing.issues.push(`${data.courseName || "รายวิชา"}: ${gradeVal}${termTag}`);
+          map.set(sid, existing);
+        });
+        setAdvisorFlagged(Array.from(map.values()));
+      } catch {
+        // Ignore if index/rules not ready
+      }
+    }
+
+    loadAdvisorFlagged();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.schoolId, advisorRoom, advisorBaseGrade]);
 
   async function handleConfirmDeleteClass() {
     if (!classToDelete) return;
@@ -124,15 +184,6 @@ export default function TeacherHome() {
 
             <button
               type="button"
-              onClick={() => setShowAddStudent(true)}
-              className="h-10 px-3.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-medium text-xs sm:text-sm transition-colors duration-150 inline-flex items-center gap-2 cursor-pointer"
-            >
-              <i className="fa-solid fa-user-plus text-primary" />
-              <span>เพิ่มบัญชีนักเรียน</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setShowAnnouncementModal(true)}
               className="h-10 px-3.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-medium text-xs sm:text-sm transition-colors duration-150 inline-flex items-center gap-2 cursor-pointer"
             >
@@ -151,6 +202,66 @@ export default function TeacherHome() {
             </button>
           </div>
         </header>
+
+        {/* Advisor Alert for 0 / ร / มส */}
+        {advisorFlagged.length > 0 && (
+          <section
+            aria-label="แจ้งเตือนนักเรียนติด 0 ร มส ห้องที่ปรึกษา"
+            className={`rounded-2xl border p-4 space-y-3 ${
+              isGraduatingAdvisorRoom
+                ? "border-destructive/40 bg-destructive/5"
+                : "border-amber-500/40 bg-amber-500/5"
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <i
+                  className={`fa-solid fa-triangle-exclamation text-base ${
+                    isGraduatingAdvisorRoom ? "text-destructive" : "text-amber-600"
+                  }`}
+                />
+                <div>
+                  <h2 className="text-sm font-bold text-foreground">
+                    นักเรียนห้องที่ปรึกษา ({advisorRoom}) ที่ติด &ldquo;0&rdquo;, &ldquo;ร&rdquo;, หรือ &ldquo;มส&rdquo; ({advisorFlagged.length} คน)
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {isGraduatingAdvisorRoom
+                      ? "ชั้นจบช่วงชั้น: นักเรียนที่ติดค้างจะยังไม่ผ่านเกณฑ์จบการศึกษาและค้างในระบบจนกว่าจะแก้ครบ"
+                      : "ไม่มีการซ้ำชั้น แต่นักเรียนต้องติดตามแก้รายวิชาที่ติดค้างให้ผ่าน"}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold w-fit ${
+                  isGraduatingAdvisorRoom
+                    ? "bg-destructive text-destructive-foreground"
+                    : "bg-amber-500/20 text-amber-800 dark:text-amber-300"
+                }`}
+              >
+                {isGraduatingAdvisorRoom ? "ยังไม่ผ่านเกณฑ์จบการศึกษา" : "ต้องติดตามแก้ผลการเรียน"}
+              </span>
+            </div>
+
+            <div className="divide-y divide-border rounded-xl border border-border bg-card overflow-hidden">
+              {advisorFlagged.map((stu) => (
+                <div key={stu.studentId} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-foreground">{stu.studentName}</span>
+                    {stu.studentCode && (
+                      <span className="ml-2 font-mono text-muted-foreground">({stu.studentCode})</span>
+                    )}
+                    <p className="text-[11px] text-destructive mt-0.5 break-words">
+                      ติดวิชา: {stu.issues.join(" · ")}
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-semibold text-muted-foreground shrink-0">
+                    ชั้น {stu.gradeLevel}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Timetable Section */}
         <section aria-label="ตารางสอนและตารางเรียน" className="space-y-4">
@@ -491,12 +602,6 @@ export default function TeacherHome() {
         onClose={() => setShowCreateClass(false)}
         onSuccess={refresh}
         defaultGrade={advisorRoom}
-      />
-
-      <CreateStudentDialog
-        open={showAddStudent}
-        onClose={() => setShowAddStudent(false)}
-        onSuccess={refresh}
       />
 
       <TeacherProfileModal

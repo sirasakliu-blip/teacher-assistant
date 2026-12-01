@@ -37,6 +37,13 @@ export default function TeacherGradebook() {
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [uploadingExcel, setUploadingExcel] = useState(false);
 
+  // Review & manual score entry modal state
+  const [reviewingStudent, setReviewingStudent] = useState<User | null>(null);
+  const [reviewScoreInput, setReviewScoreInput] = useState<string>("");
+  const [reviewScoreError, setReviewScoreError] = useState<string>("");
+  const [reviewFeedback, setReviewFeedback] = useState<string>("");
+  const [savingReview, setSavingReview] = useState(false);
+
   async function load() {
     setLoading(true);
     try {
@@ -69,6 +76,56 @@ export default function TeacherGradebook() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classId, assignmentId]);
+
+  function openReviewModal(student: User, submission?: Submission) {
+    const initialScore =
+      submission?.score !== null && submission?.score !== undefined
+        ? String(submission.score)
+        : "";
+    setReviewScoreInput(initialScore);
+    setReviewScoreError("");
+    setReviewFeedback(submission?.feedback || "");
+    setReviewingStudent(student);
+  }
+
+  async function handleSaveReview() {
+    if (!reviewingStudent || !assignment) return;
+    const maxScore = assignment.maxScore;
+    const parsed = Number(reviewScoreInput);
+    if (reviewScoreInput.trim() === "" || Number.isNaN(parsed) || parsed < 0 || parsed > maxScore) {
+      setReviewScoreError(`กรุณากรอกคะแนนระหว่าง 0 ถึง ${maxScore}`);
+      toast({
+        variant: "destructive",
+        title: "คะแนนไม่ถูกต้อง",
+        description: `คะแนนต้องอยู่ระหว่าง 0 ถึง ${maxScore} คะแนน`,
+      });
+      return;
+    }
+
+    setSavingReview(true);
+    try {
+      await recordOrUpdateStudentScore(
+        assignmentId,
+        reviewingStudent.id,
+        parsed,
+        reviewFeedback,
+      );
+      toast({
+        title: "บันทึกคะแนนหลังตรวจงานสำเร็จ",
+        description: `${reviewingStudent.displayName || reviewingStudent.fullName}: ${parsed}/${maxScore} คะแนน`,
+      });
+      setReviewingStudent(null);
+      await load();
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "บันทึกคะแนนไม่สำเร็จ",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSavingReview(false);
+    }
+  }
 
   async function handleSaveScore(studentId: string, maxScore: number) {
     const raw = scoreDrafts[studentId];
@@ -382,10 +439,20 @@ export default function TeacherGradebook() {
                       ) : null}
                     </div>
 
-                    {/* Direct Score Entry (works for all students with or without online submission) */}
-                    <div className="flex items-center justify-end sm:justify-start gap-2">
+                    {/* Direct Score Entry & Review Modal Trigger */}
+                    <div className="flex items-center justify-end sm:justify-start gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => openReviewModal(student, submission)}
+                        className="px-2.5 py-1.5 rounded-lg border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold transition inline-flex items-center gap-1 cursor-pointer"
+                        title="เปิดดูงานที่ส่งและเลือกให้คะแนน"
+                      >
+                        <i className="fa-solid fa-clipboard-check text-[11px]" />
+                        <span>ตรวจ/เลือกคะแนน</span>
+                      </button>
+
                       {currentScore !== null && currentScore !== undefined && !isEditing ? (
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
                           <span className="font-bold text-primary text-sm px-2.5 py-1 rounded-lg bg-primary/10">
                             {currentScore} / {assignment.maxScore}
                           </span>
@@ -395,7 +462,7 @@ export default function TeacherGradebook() {
                               setEditingStudentId(student.id);
                             }}
                             className="text-xs text-muted-foreground hover:text-primary transition-colors p-1 cursor-pointer"
-                            title="แก้ไขคะแนน"
+                            title="แก้ไขคะแนนด่วน"
                           >
                             <i className="fa-solid fa-pen-to-square" />
                           </button>
@@ -406,12 +473,36 @@ export default function TeacherGradebook() {
                             type="number"
                             min={0}
                             max={assignment.maxScore}
-                            placeholder="0"
+                            step="any"
+                            placeholder={`0-${assignment.maxScore}`}
                             value={scoreDrafts[student.id] ?? (currentScore !== null && currentScore !== undefined ? String(currentScore) : "")}
-                            onChange={(e) =>
-                              setScoreDrafts((prev) => ({ ...prev, [student.id]: e.target.value }))
-                            }
-                            className="w-16 px-2.5 py-1.5 rounded-lg bg-background/80 border border-border text-sm font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/80"
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw === "") {
+                                setScoreDrafts((prev) => ({ ...prev, [student.id]: "" }));
+                                return;
+                              }
+                              const num = Number(raw);
+                              if (Number.isNaN(num)) return;
+                              if (num < 0) {
+                                setScoreDrafts((prev) => ({ ...prev, [student.id]: "0" }));
+                                return;
+                              }
+                              if (num > assignment.maxScore) {
+                                toast({
+                                  variant: "destructive",
+                                  title: "เกินคะแนนเต็ม",
+                                  description: `คะแนนต้องไม่เกิน ${assignment.maxScore} คะแนน`,
+                                });
+                                setScoreDrafts((prev) => ({
+                                  ...prev,
+                                  [student.id]: String(assignment.maxScore),
+                                }));
+                                return;
+                              }
+                              setScoreDrafts((prev) => ({ ...prev, [student.id]: raw }));
+                            }}
+                            className="w-20 px-2.5 py-1.5 rounded-lg bg-background/80 border border-border text-sm font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/80"
                           />
                           <button
                             onClick={() => handleSaveScore(student.id, assignment.maxScore)}
@@ -442,6 +533,154 @@ export default function TeacherGradebook() {
           </ul>
         </div>
       </main>
+
+      {/* Modal: Review Submission & Manual Score Entry */}
+      {reviewingStudent && (() => {
+        const sub = submissionByStudent.get(reviewingStudent.id);
+        const maxScore = assignment.maxScore;
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs"
+            onClick={() => !savingReview && setReviewingStudent(null)}
+          >
+            <div
+              className="w-full max-w-lg bg-card text-card-foreground border border-border rounded-2xl p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-border">
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-foreground">
+                    ตรวจงานและให้คะแนน: {reviewingStudent.displayName || reviewingStudent.fullName}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {assignment.title} &middot; คะแนนเต็ม {maxScore} คะแนน
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingReview}
+                  onClick={() => setReviewingStudent(null)}
+                  className="w-8 h-8 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer"
+                >
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              </div>
+
+              {/* Student's Submitted Work */}
+              <div className="p-3.5 rounded-xl bg-muted/50 border border-border space-y-2">
+                <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <i className="fa-solid fa-file-lines text-primary" />
+                  งานที่นักเรียนส่ง
+                </p>
+                {sub?.attachments && sub.attachments.length > 0 && (
+                  <ClassroomAttachmentList attachments={sub.attachments} />
+                )}
+                {sub?.content ? (
+                  <p className="text-xs text-foreground whitespace-pre-line bg-background p-2.5 rounded-lg border border-border">
+                    {sub.content}
+                  </p>
+                ) : !(sub?.attachments && sub.attachments.length > 0) && !sub?.fileName ? (
+                  <p className="text-xs text-muted-foreground italic">
+                    นักเรียนยังไม่ได้แนบไฟล์หรือพิมพ์คำตอบในระบบ
+                  </p>
+                ) : null}
+              </div>
+
+              {/* Manual Score Input (clamped 0..maxScore) */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-foreground block">
+                  พิมพ์คะแนนที่ได้ (0 – {maxScore} คะแนน)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    max={maxScore}
+                    step="any"
+                    autoFocus
+                    placeholder={`กรอกคะแนน 0 - ${maxScore}`}
+                    value={reviewScoreInput}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw === "") {
+                        setReviewScoreInput("");
+                        setReviewScoreError("");
+                        return;
+                      }
+                      const num = Number(raw);
+                      if (Number.isNaN(num)) return;
+                      if (num < 0) {
+                        setReviewScoreInput("0");
+                        setReviewScoreError("คะแนนต้องไม่น้อยกว่า 0");
+                        return;
+                      }
+                      if (num > maxScore) {
+                        setReviewScoreInput(String(maxScore));
+                        setReviewScoreError(`ไม่สามารถให้คะแนนเกินคะแนนเต็ม ${maxScore} คะแนนได้`);
+                        return;
+                      }
+                      setReviewScoreError("");
+                      setReviewScoreInput(raw);
+                    }}
+                    className="w-36 h-10 px-3 rounded-lg border border-input bg-background text-center font-mono font-bold text-base text-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                  <span className="text-sm font-semibold text-muted-foreground">/ {maxScore} คะแนน</span>
+                </div>
+                {reviewScoreError && (
+                  <p className="text-xs font-medium text-destructive">
+                    <i className="fa-solid fa-circle-exclamation mr-1" />
+                    {reviewScoreError}
+                  </p>
+                )}
+              </div>
+
+              {/* Optional Feedback */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground block">
+                  ความเห็น / เหตุผลการหักคะแนน (ไม่บังคับ)
+                </label>
+                <textarea
+                  rows={2}
+                  value={reviewFeedback}
+                  onChange={(e) => setReviewFeedback(e.target.value)}
+                  placeholder="เช่น ทำไม่ตรงโจทย์ข้อ 2, ขาดแสดงวิธีทำ, ยอดเยี่ยมมาก"
+                  className="w-full px-3 py-2 rounded-lg border border-input bg-background text-xs text-foreground placeholder:text-muted-foreground"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <button
+                  type="button"
+                  disabled={savingReview}
+                  onClick={() => setReviewingStudent(null)}
+                  className="h-9 px-4 rounded-lg border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  disabled={savingReview}
+                  onClick={handleSaveReview}
+                  className="h-9 px-5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {savingReview ? (
+                    <>
+                      <i className="fa-solid fa-circle-notch fa-spin" /> กำลังบันทึก...
+                    </>
+                  ) : (
+                    <>
+                      <i className="fa-solid fa-check" /> บันทึกคะแนน ({reviewScoreInput || 0}/{maxScore})
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

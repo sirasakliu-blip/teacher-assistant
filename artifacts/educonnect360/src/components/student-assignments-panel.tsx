@@ -99,12 +99,19 @@ export function StudentAssignmentsPanel({
               </span>
             </div>
             <div className="flex items-center justify-between mt-3">
-              <p className="text-xs text-muted-foreground">
-                กำหนดส่ง {formatDueDate(a.dueDate)} &middot; คะแนนเต็ม {a.maxScore}
-                {submission?.score != null && (
-                  <span className="text-primary font-bold"> &middot; ได้ {submission.score}/{a.maxScore}</span>
+              <div>
+                <p className="text-xs text-muted-foreground">
+                  กำหนดส่ง {formatDueDate(a.dueDate)} &middot; คะแนนเต็ม {a.maxScore}
+                  {submission?.score != null && (
+                    <span className="text-primary font-bold"> &middot; ได้ {submission.score}/{a.maxScore}</span>
+                  )}
+                </p>
+                {submission?.feedback && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1">
+                    ความเห็นจากครู: {submission.feedback}
+                  </p>
                 )}
-              </p>
+              </div>
               <button
                 onClick={() => setActiveAssignment(a)}
                 className="px-4 py-2 rounded-lg bg-primary/10 text-primary text-sm font-semibold hover:bg-primary/20 transition-all"

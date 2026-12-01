@@ -6,6 +6,7 @@
  */
 import {
   addDoc,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -239,11 +240,10 @@ export function getDefaultGradesForAffiliation(affiliation?: string): string[] {
 
 export function buildDefaultRoomsByGrade(
   gradeLevels: string[],
-  roomsPerGrade = 3,
 ): Record<string, string[]> {
   const result: Record<string, string[]> = {};
   for (const g of gradeLevels) {
-    result[g] = Array.from({ length: roomsPerGrade }, (_, i) => `${g}/${i + 1}`);
+    result[g] = [g];
   }
   return result;
 }
@@ -275,7 +275,7 @@ export async function getSchoolStructure(
         roomsByGrade[g] =
           Array.isArray(savedRooms[g]) && savedRooms[g].length > 0
             ? savedRooms[g]
-            : [`${g}/1`, `${g}/2`, `${g}/3`];
+            : [g];
       }
       return { gradeLevels: grades, roomsByGrade };
     }
@@ -1269,6 +1269,7 @@ function mapSubmissionDoc(id: string, data: Record<string, unknown>): Submission
     attachments: Array.isArray(data.attachments) ? (data.attachments as AttachmentFile[]) : [],
     status: ((data.status as Submission["status"]) || "submitted"),
     score: (data.score as number | null) ?? null,
+    feedback: (data.feedback as string | null) ?? null,
     submittedAt: tsToISO(data.submittedAt),
     gradedAt: data.gradedAt ? tsToISO(data.gradedAt) : null,
   };
@@ -1438,6 +1439,7 @@ export async function recordOrUpdateStudentScore(
   assignmentId: string,
   studentId: string,
   score: number,
+  feedback?: string | null,
 ): Promise<void> {
   const database = requireDb();
   const [assignment, studentProfile, snap] = await Promise.all([
@@ -1451,12 +1453,14 @@ export async function recordOrUpdateStudentScore(
       ),
     ),
   ]);
+  const cleanFeedback = feedback !== undefined ? (feedback?.trim() || null) : undefined;
   if (!snap.empty) {
     const docId = snap.docs[0].id;
     await updateDoc(doc(database, "submissions", docId), {
       ...(assignment?.classId ? { classId: assignment.classId } : {}),
       status: snap.docs[0].data().status || "submitted",
       score,
+      ...(cleanFeedback !== undefined ? { feedback: cleanFeedback } : {}),
       gradedAt: serverTimestamp(),
     });
   } else {
@@ -1471,6 +1475,7 @@ export async function recordOrUpdateStudentScore(
       fileUrl: null,
       submittedAt: serverTimestamp(),
       score,
+      ...(cleanFeedback !== undefined ? { feedback: cleanFeedback } : {}),
       gradedAt: serverTimestamp(),
     });
   }
@@ -3624,44 +3629,44 @@ export async function getStudentHomeworkDetailed(studentUid: string) {
  * - "6/1", "ม6/1" -> "ม.6/1"
  */
 export function normalizeGradeRoom(raw?: string): string {
-  if (!raw || !raw.trim()) return "ม.1/1";
+  if (!raw || !raw.trim()) return "ม.1";
   let clean = raw.trim().replace(/\s+/g, "");
 
-  // Convert English "M.1/1" or "M1/1" or "Grade 1"
+  // Convert English "M.1/1" or "M1/1" or "M1"
   clean = clean.replace(/^[Mm]\.?/, "ม.");
 
-  // Check for vocational ปวช.1-3 / ปวส.1-2
+  // Check for vocational ปวช.1-3 / ปวส.1-2 (keep single-room format if no slash)
   const vocMatch = clean.match(/^(ปวช|ปวส)\.?([1-3])(?:\/([0-9]+))?$/);
   if (vocMatch) {
     const level = vocMatch[1];
     const year = vocMatch[2];
-    const room = vocMatch[3] || "1";
-    return `${level}.${year}/${room}`;
+    const room = vocMatch[3];
+    return room ? `${level}.${year}/${room}` : `${level}.${year}`;
   }
 
-  // Check for kindergarten อ.1-3 or primary ป.1-6
+  // Check for kindergarten อ.1-3 or primary ป.1-6 (keep single-room format if no slash)
   const elemMatch = clean.match(/^(อ|ป)\.?([1-6])(?:\/([0-9]+))?$/);
   if (elemMatch) {
     const level = elemMatch[1];
     const year = elemMatch[2];
-    const room = elemMatch[3] || "1";
-    return `${level}.${year}/${room}`;
+    const room = elemMatch[3];
+    return room ? `${level}.${year}/${room}` : `${level}.${year}`;
   }
 
   // Check for "มัธยมศึกษาปีที่ X" or "มัธยม X"
   const mathayomMatch = clean.match(/(?:มัธยมศึกษาปีที่|มัธยม|ม\.)\s*([1-6])(?:\/([0-9]+))?/);
   if (mathayomMatch) {
     const grade = mathayomMatch[1];
-    const room = mathayomMatch[2] || "1";
-    return `ม.${grade}/${room}`;
+    const room = mathayomMatch[2];
+    return room ? `ม.${grade}/${room}` : `ม.${grade}`;
   }
 
-  // Check for "มX/Y" e.g. "ม6/1" -> "ม.6/1"
+  // Check for "มX/Y" or "มX" e.g. "ม6/1" -> "ม.6/1", "ม1" -> "ม.1"
   const mShortMatch = clean.match(/^ม([1-6])(?:\/([0-9]+))?$/);
   if (mShortMatch) {
     const grade = mShortMatch[1];
-    const room = mShortMatch[2] || "1";
-    return `ม.${grade}/${room}`;
+    const room = mShortMatch[2];
+    return room ? `ม.${grade}/${room}` : `ม.${grade}`;
   }
 
   // Check for "X/Y" e.g. "1/1" -> "ม.1/1", "2/1" -> "ม.2/1"
@@ -3670,17 +3675,95 @@ export function normalizeGradeRoom(raw?: string): string {
     return `ม.${slashMatch[1]}/${slashMatch[2]}`;
   }
 
-  // Check for standalone digit 1-6 e.g. "1" -> "ม.1/1"
+  // Check for standalone digit 1-6 e.g. "1" -> "ม.1"
   const singleDigitMatch = clean.match(/^([1-6])$/);
   if (singleDigitMatch) {
-    return `ม.${singleDigitMatch[1]}/1`;
+    return `ม.${singleDigitMatch[1]}`;
   }
 
   if (clean.includes("/")) {
     return clean.startsWith("ม.") ? clean : `ม.${clean}`;
   }
 
-  return `${clean}/1`;
+  return clean;
+}
+
+/**
+ * Enrolls existing students into a class by their Student IDs (without creating new student accounts).
+ * Scoped strictly to the class's schoolId so students from other schools are never mixed.
+ */
+export async function enrollStudentsByStudentIds(
+  classId: string,
+  studentIdCodes: string[],
+  schoolId?: string,
+): Promise<{
+  added: Array<{ id: string; studentId: string; fullName: string }>;
+  alreadyEnrolled: string[];
+  notFound: string[];
+}> {
+  const database = requireDb();
+  const cleanCodes = Array.from(
+    new Set(studentIdCodes.map((c) => c.trim()).filter(Boolean)),
+  );
+  if (cleanCodes.length === 0) {
+    throw new Error("กรุณาระบุเลขประจำตัวนักเรียนอย่างน้อย 1 คน");
+  }
+
+  const classRef = doc(database, "classes", classId);
+  const classSnap = await getDoc(classRef);
+  if (!classSnap.exists()) {
+    throw new Error("ไม่พบห้องเรียนนี้ในระบบ");
+  }
+  const classData = classSnap.data();
+  const resolvedSchoolId = schoolId || (classData.schoolId as string) || undefined;
+  const existingIds = new Set<string>(
+    Array.isArray(classData.studentIds) ? (classData.studentIds as string[]) : [],
+  );
+
+  const added: Array<{ id: string; studentId: string; fullName: string }> = [];
+  const alreadyEnrolled: string[] = [];
+  const notFound: string[] = [];
+  const uidsToAdd: string[] = [];
+
+  for (const code of cleanCodes) {
+    const constraints = [
+      where("role", "==", "student"),
+      where("studentId", "==", code),
+    ];
+    if (resolvedSchoolId) {
+      constraints.push(where("schoolId", "==", resolvedSchoolId));
+    }
+    const snap = await getDocs(query(collection(database, "users"), ...constraints));
+    if (snap.empty) {
+      notFound.push(code);
+      continue;
+    }
+
+    const stuDoc = snap.docs[0];
+    const stuData = stuDoc.data();
+    const stuUid = stuDoc.id;
+
+    if (existingIds.has(stuUid) || uidsToAdd.includes(stuUid)) {
+      alreadyEnrolled.push(code);
+      continue;
+    }
+
+    uidsToAdd.push(stuUid);
+    added.push({
+      id: stuUid,
+      studentId: String(stuData.studentId || code),
+      fullName: String(stuData.fullName || stuData.displayName || code),
+    });
+  }
+
+  if (uidsToAdd.length > 0) {
+    await updateDoc(classRef, {
+      studentIds: arrayUnion(...uidsToAdd),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  return { added, alreadyEnrolled, notFound };
 }
 
 /**

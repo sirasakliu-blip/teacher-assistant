@@ -435,11 +435,11 @@ export function AdminCreateClassModal({
               ))}
             </div>
 
-            {/* Rooms for active grade (uses school's configured rooms or 1..6 default) */}
+            {/* Rooms for active grade (shows single grade e.g. ม.1 until admin adds /1, /2...) */}
             <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
               {(schoolRoomsByGrade?.[activeYear] && schoolRoomsByGrade[activeYear].length > 0
                 ? schoolRoomsByGrade[activeYear]
-                : [1, 2, 3, 4, 5, 6].map((n) => `${activeYear}/${n}`)
+                : [activeYear]
               ).map((roomCode) => {
                 const isSelected = selectedRooms.includes(roomCode);
                 return (
