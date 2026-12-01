@@ -425,8 +425,28 @@ export default function TeacherGradebook() {
                     </span>
 
                     <div className="text-xs text-muted-foreground space-y-1 min-w-0">
-                      {submission?.attachments && submission.attachments.length > 0 ? (
-                        <ClassroomAttachmentList attachments={submission.attachments} compact />
+                      {(() => {
+                        const linkUrl =
+                          submission?.externalLink ||
+                          submission?.attachments?.find((a) => a.kind === "link")?.url ||
+                          null;
+                        return linkUrl ? (
+                          <a
+                            href={linkUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 font-semibold text-[11px] transition"
+                          >
+                            <i className="fa-solid fa-up-right-from-square text-[10px]" />
+                            <span>เปิดดูลิงก์งาน / คลิปวิดีโอ</span>
+                          </a>
+                        ) : null;
+                      })()}
+                      {submission?.attachments && submission.attachments.filter((a) => a.kind !== "link").length > 0 ? (
+                        <ClassroomAttachmentList
+                          attachments={submission.attachments.filter((a) => a.kind !== "link")}
+                          compact
+                        />
                       ) : submission?.fileName ? (
                         <span className="inline-flex items-center gap-1.5 text-primary truncate max-w-[10rem]">
                           <i className="fa-solid fa-paperclip" /> {submission.fileName}
@@ -436,7 +456,9 @@ export default function TeacherGradebook() {
                         <p className="italic text-[11px] line-clamp-2 text-foreground/80" title={submission.content}>
                           &ldquo;{submission.content}&rdquo;
                         </p>
-                      ) : !(submission?.attachments && submission.attachments.length > 0) && !submission?.fileName ? (
+                      ) : !submission?.externalLink &&
+                        !(submission?.attachments && submission.attachments.length > 0) &&
+                        !submission?.fileName ? (
                         <span className="text-muted-foreground/75 italic">ยังไม่ได้ส่งในระบบ (ให้คะแนนได้เลย)</span>
                       ) : null}
                       {submission?.feedback && (
@@ -593,14 +615,35 @@ export default function TeacherGradebook() {
                   <i className="fa-solid fa-file-lines text-primary" />
                   งานที่นักเรียนส่ง
                 </p>
-                {sub?.attachments && sub.attachments.length > 0 && (
-                  <ClassroomAttachmentList attachments={sub.attachments} />
+                {(() => {
+                  const modalLinkUrl =
+                    sub?.externalLink ||
+                    sub?.attachments?.find((a) => a.kind === "link")?.url ||
+                    null;
+                  return modalLinkUrl ? (
+                    <a
+                      href={modalLinkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs"
+                    >
+                      <i className="fa-solid fa-up-right-from-square" />
+                      <span>เปิดดูลิงก์งาน / คลิปวิดีโอ</span>
+                    </a>
+                  ) : null;
+                })()}
+                {sub?.attachments && sub.attachments.filter((a) => a.kind !== "link").length > 0 && (
+                  <ClassroomAttachmentList
+                    attachments={sub.attachments.filter((a) => a.kind !== "link")}
+                  />
                 )}
                 {sub?.content ? (
                   <p className="text-xs text-foreground whitespace-pre-line bg-background p-2.5 rounded-lg border border-border">
                     {sub.content}
                   </p>
-                ) : !(sub?.attachments && sub.attachments.length > 0) && !sub?.fileName ? (
+                ) : !sub?.externalLink &&
+                  !(sub?.attachments && sub.attachments.length > 0) &&
+                  !sub?.fileName ? (
                   <p className="text-xs text-muted-foreground italic">
                     นักเรียนยังไม่ได้ส่งไฟล์ในระบบ (กรณีส่งงานกับครูโดยตรงหรือไม่มีโทรศัพท์ ครูสามารถพิมพ์ให้คะแนนด้านล่างได้ทันที)
                   </p>

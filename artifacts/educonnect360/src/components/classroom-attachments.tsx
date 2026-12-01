@@ -16,6 +16,9 @@ interface ClassroomAttachmentUploaderProps {
   disabled?: boolean;
 }
 
+const BLOCKED_VIDEO_EXT_RE = /\.(mp4|mov|avi|mkv|webm|wmv|flv)$/i;
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+
 export function ClassroomAttachmentUploader({
   attachments,
   onChange,
@@ -38,6 +41,23 @@ export function ClassroomAttachmentUploader({
 
     const current = [...attachments];
     for (const file of files) {
+      if (file.type.toLowerCase().startsWith("video/") || BLOCKED_VIDEO_EXT_RE.test(file.name)) {
+        toast({
+          variant: "destructive",
+          title: "ไม่อนุญาตให้อัปโหลดไฟล์วิดีโอโดยตรง",
+          description:
+            "ระบบไม่อนุญาตให้อัปโหลดไฟล์วิดีโอโดยตรง กรุณาเปลี่ยนไปใช้แท็บ 'แนบลิงก์งาน / คลิปวิดีโอ' เพื่อส่งเป็นลิงก์ URL แทนครับ",
+        });
+        continue;
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        toast({
+          variant: "destructive",
+          title: `ไฟล์ "${file.name}" มีขนาดใหญ่เกิน 15 MB`,
+          description: "กรุณาลดขนาดไฟล์ให้ไม่เกิน 15 MB หรือส่งเป็นลิงก์ URL แทนครับ",
+        });
+        continue;
+      }
       setUploadingName(file.name);
       setProgress(5);
       try {

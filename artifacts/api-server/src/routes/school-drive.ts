@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
-import { eq } from "drizzle-orm";
-import { db, schoolsTable } from "@workspace/db";
+import { eq, inArray } from "drizzle-orm";
+import { db, assignmentsTable, coursesTable, schoolsTable } from "@workspace/db";
 import {
   createFolder,
   extractDriveFolderId,
@@ -89,28 +89,54 @@ router.post("/school/drive-settings", requireSchoolAdmin, async (req: AdminAuthR
       : `https://drive.google.com/drive/folders/${rootFolderId}`;
 
     const [existing] = await db
-      .select({ id: schoolsTable.id })
+      .select({
+        id: schoolsTable.id,
+        driveRootFolderId: schoolsTable.driveRootFolderId,
+      })
       .from(schoolsTable)
       .where(eq(schoolsTable.id, schoolId))
       .limit(1);
 
-    if (existing) {
-      await db
-        .update(schoolsTable)
-        .set({
+    const rootChanged = Boolean(existing && existing.driveRootFolderId !== rootFolderId);
+
+    await db.transaction(async (tx) => {
+      if (existing) {
+        await tx
+          .update(schoolsTable)
+          .set({
+            driveFolderUrl,
+            driveRootFolderId: rootFolderId,
+            updatedAt: new Date(),
+          })
+          .where(eq(schoolsTable.id, schoolId));
+      } else {
+        await tx.insert(schoolsTable).values({
+          id: schoolId,
+          name: schoolName,
           driveFolderUrl,
           driveRootFolderId: rootFolderId,
-          updatedAt: new Date(),
-        })
-        .where(eq(schoolsTable.id, schoolId));
-    } else {
-      await db.insert(schoolsTable).values({
-        id: schoolId,
-        name: schoolName,
-        driveFolderUrl,
-        driveRootFolderId: rootFolderId,
-      });
-    }
+        });
+      }
+
+      // Clear stale Drive folder IDs on courses & assignments when the school changes/resets its Drive folder
+      if (rootChanged) {
+        const schoolCourses = await tx
+          .select({ id: coursesTable.id })
+          .from(coursesTable)
+          .where(eq(coursesTable.schoolId, schoolId));
+        const courseIds = schoolCourses.map((c) => c.id);
+        if (courseIds.length > 0) {
+          await tx
+            .update(coursesTable)
+            .set({ driveFolderId: null, updatedAt: new Date() })
+            .where(inArray(coursesTable.id, courseIds));
+          await tx
+            .update(assignmentsTable)
+            .set({ driveFolderId: null, updatedAt: new Date() })
+            .where(inArray(assignmentsTable.courseId, courseIds));
+        }
+      }
+    });
 
     return res.status(200).json({
       success: true,

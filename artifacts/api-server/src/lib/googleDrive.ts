@@ -131,6 +131,93 @@ export async function uploadFile(
   return { fileId, webViewLink };
 }
 
+export function isMissingFolderError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return /404|not found|no item with the given id|inaccessible|trashed|permission|access|denied/i.test(
+    msg,
+  );
+}
+
+export function formatAcademicPrefix(
+  academicYear?: string | number | null,
+  semester?: string | number | null,
+): string {
+  const rawYearStr =
+    academicYear !== undefined && academicYear !== null ? String(academicYear).trim() : "";
+  const parsedYear = rawYearStr !== "" ? Number(rawYearStr) : new Date().getFullYear();
+  const numericYear =
+    Number.isFinite(parsedYear) && parsedYear > 0
+      ? Math.trunc(parsedYear)
+      : new Date().getFullYear();
+  const beYear = numericYear < 2500 ? numericYear + 543 : numericYear;
+
+  const rawSem =
+    semester !== undefined && semester !== null ? String(semester).trim() : "";
+  const resolvedSemester = rawSem || "1";
+
+  return `[${beYear}-${resolvedSemester}]`;
+}
+
+export function formatCourseFolderName(
+  courseName: string,
+  options?: {
+    courseCode?: string | null;
+    academicYear?: string | number | null;
+    semester?: string | number | null;
+  },
+): string {
+  const prefix = formatAcademicPrefix(options?.academicYear, options?.semester);
+  const code = String(options?.courseCode || "").trim();
+  const cleanName = String(courseName || "").trim();
+  return `${prefix} ${code ? `${code} ` : ""}${cleanName}`;
+}
+
+export function sanitizeDriveFileName(fileName: string): string {
+  const base =
+    String(fileName || "file")
+      .split(/[\\/]/)
+      .pop() || "file";
+  const cleaned = base
+    .replace(/[\u0000-\u001f<>:"|?*]/g, "")
+    .replace(/\s+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^[._]+/, "")
+    .trim();
+  return cleaned || "file";
+}
+
+export function formatStudentSubmissionFileName(
+  originalFileName: string,
+  options: {
+    academicYear?: string | number | null;
+    semester?: string | number | null;
+    studentCode?: string | null;
+    studentId: string;
+    studentFirstName?: string | null;
+    studentLastName?: string | null;
+  },
+): string {
+  const prefix = formatAcademicPrefix(options.academicYear, options.semester);
+  const safeFileName = sanitizeDriveFileName(originalFileName);
+  const studentIdentifier = sanitizeDriveFileName(
+    String(options.studentCode || options.studentId || "unknown").trim(),
+  );
+  const first = String(options.studentFirstName || "")
+    .trim()
+    .replace(/[\u0000-\u001f<>:"|?*\\/]+/g, "")
+    .replace(/\s+/g, "-");
+  const last = String(options.studentLastName || "")
+    .trim()
+    .replace(/[\u0000-\u001f<>:"|?*\\/]+/g, "")
+    .replace(/\s+/g, "-");
+  const studentNamePart = [first, last].filter(Boolean).join("-");
+
+  if (studentNamePart) {
+    return `${prefix}_${studentIdentifier}_${studentNamePart}_${safeFileName}`;
+  }
+  return `${prefix}_${studentIdentifier}_${safeFileName}`;
+}
+
 export async function trashFolder(_schoolId: string, itemId: string): Promise<void> {
   try {
     await callAppsScriptDrive({

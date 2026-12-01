@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
 import { db, coursesTable, schoolsTable } from "@workspace/db";
-import { createFolder, trashFolder } from "../lib/googleDrive";
+import { createFolder, formatCourseFolderName, trashFolder } from "../lib/googleDrive";
 
 const router: IRouter = Router();
 
@@ -13,8 +13,18 @@ router.post("/courses", async (req, res) => {
       return res.status(403).json({ error: "Forbidden: Teacher or Admin role required" });
     }
 
-    const { id, schoolId, courseCode, courseName, name, gradeLevel, teacherId, credits } =
-      req.body ?? {};
+    const {
+      id,
+      schoolId,
+      courseCode,
+      courseName,
+      name,
+      gradeLevel,
+      teacherId,
+      credits,
+      academicYear,
+      semester,
+    } = req.body ?? {};
     const resolvedName = String(courseName ?? name ?? "").trim();
     const resolvedCode = String(courseCode ?? "").trim();
     const headerSchoolId = String(req.headers["x-school-id"] || "").trim();
@@ -41,7 +51,11 @@ router.post("/courses", async (req, res) => {
 
     let driveFolderId: string | null = null;
     if (school?.driveRootFolderId) {
-      const folderName = resolvedCode ? `${resolvedCode} - ${resolvedName}` : resolvedName;
+      const folderName = formatCourseFolderName(resolvedName, {
+        courseCode: resolvedCode || undefined,
+        academicYear: academicYear ? String(academicYear) : undefined,
+        semester: semester ? String(semester) : undefined,
+      });
       driveFolderId = await createFolder(resolvedSchoolId, folderName, school.driveRootFolderId);
     }
 

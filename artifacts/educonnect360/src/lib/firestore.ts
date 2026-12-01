@@ -1396,8 +1396,10 @@ export async function submitAssignment(input: {
   studentId: string;
   studentName: string;
   dueDate: string;
+  submissionType?: "file" | "link";
   content?: string | null;
   fileName?: string | null;
+  externalLink?: string | null;
   attachments?: AttachmentFile[];
 }): Promise<Submission> {
   const database = requireDb();
@@ -1416,8 +1418,10 @@ export async function submitAssignment(input: {
     classId: input.classId,
     studentId: input.studentId,
     studentName: input.studentName,
+    submissionType: input.submissionType ?? (input.externalLink ? "link" : "file"),
     content: input.content ?? null,
     fileName: resolvedFileName,
+    externalLink: input.externalLink ?? null,
     attachments,
     status: isLate ? "late" : "submitted",
     submittedAt: serverTimestamp(),

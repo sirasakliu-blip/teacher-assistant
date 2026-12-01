@@ -243,8 +243,10 @@ export interface Submission {
   classId: string;
   studentId: string;
   studentName: string;
+  submissionType?: "file" | "link";
   content?: string | null; // typed answer text
   fileName?: string | null; // legacy single file name
+  externalLink?: string | null; // URL for YouTube / Drive / Canva link submissions
   attachments?: AttachmentFile[];
   status: "submitted" | "late"; // "missing"/"pending" are derived, never stored
   score: number | null;

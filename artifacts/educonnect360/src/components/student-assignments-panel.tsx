@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import {
   deriveSubmissionStatus,
@@ -6,11 +6,14 @@ import {
   getSubmissionForStudent,
   submitAssignment,
 } from "@/lib/firestore";
-import {
-  ClassroomAttachmentList,
-  ClassroomAttachmentUploader,
-} from "@/components/classroom-attachments";
+import { formatFileSize, uploadClassroomFile } from "@/lib/file-upload";
+import { ClassroomAttachmentList } from "@/components/classroom-attachments";
 import type { Assignment, AttachmentFile, Submission } from "@/types";
+
+const BLOCKED_VIDEO_EXT_RE = /\.(mp4|mov|avi|mkv|webm|wmv|flv)$/i;
+const ALLOWED_DOC_EXT_RE = /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|jpg|jpeg|png|zip)$/i;
+const ALLOWED_ACCEPT_ATTR = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.zip";
+const MAX_SUBMISSION_FILE_BYTES = 15 * 1024 * 1024;
 
 const STATUS_META: Record<string, { label: string; className: string; icon: string }> = {
   submitted: { label: "ส่งแล้ว", className: "bg-emerald-500/10 text-emerald-600", icon: "fa-circle-check" },
@@ -156,11 +159,137 @@ function SubmitAssignmentModal({
   onSubmitted: () => void;
 }) {
   const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [submitTab, setSubmitTab] = useState<"file" | "link">(
+    existing?.submissionType === "link" || existing?.externalLink ? "link" : "file",
+  );
   const [content, setContent] = useState(existing?.content ?? "");
   const [attachments, setAttachments] = useState<AttachmentFile[]>(existing?.attachments ?? []);
+  const [externalLink, setExternalLink] = useState(existing?.externalLink ?? "");
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [videoAlertMsg, setVideoAlertMsg] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  async function handleFileSelect(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setVideoAlertMsg("");
+    const current = [...attachments];
+
+    for (const file of Array.from(fileList)) {
+      if (file.type.toLowerCase().startsWith("video/") || BLOCKED_VIDEO_EXT_RE.test(file.name)) {
+        const msg =
+          "ระบบไม่อนุญาตให้อัปโหลดไฟล์วิดีโอโดยตรง กรุณาสลับไปที่แท็บ 'แนบลิงก์งาน / คลิปวิดีโอ' เพื่อส่งเป็นลิงก์ URL แทนครับ";
+        setVideoAlertMsg(msg);
+        toast({
+          variant: "destructive",
+          title: "ไม่สามารถอัปโหลดไฟล์วิดีโอโดยตรงได้",
+          description: msg,
+        });
+        continue;
+      }
+
+      if (!ALLOWED_DOC_EXT_RE.test(file.name)) {
+        toast({
+          variant: "destructive",
+          title: `ไฟล์ "${file.name}" ไม่รองรับ`,
+          description:
+            "รองรับเฉพาะไฟล์ .pdf, .doc, .docx, .xls, .xlsx, .ppt, .pptx, .jpg, .jpeg, .png และ .zip เท่านั้น",
+        });
+        continue;
+      }
+
+      if (file.size > MAX_SUBMISSION_FILE_BYTES) {
+        toast({
+          variant: "destructive",
+          title: `ไฟล์ "${file.name}" มีขนาดเกิน 15 MB`,
+          description: "กรุณาลดขนาดไฟล์ให้ไม่เกิน 15 MB หรือแนบเป็นลิงก์แทนครับ",
+        });
+        continue;
+      }
+
+      setUploadingFile(true);
+      setUploadProgress(10);
+      try {
+        const uploaded = await uploadClassroomFile(
+          file,
+          `submissions/${assignment.id}/${studentId}`,
+          (pct) => setUploadProgress(pct),
+        );
+        current.push(uploaded);
+        setAttachments([...current]);
+      } catch (err) {
+        toast({
+          variant: "destructive",
+          title: `อัปโหลดไฟล์ "${file.name}" ไม่สำเร็จ`,
+          description: err instanceof Error ? err.message : undefined,
+        });
+      } finally {
+        setUploadingFile(false);
+        setUploadProgress(0);
+      }
+    }
+
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
   async function handleSubmit() {
+    if (submitTab === "link") {
+      const trimmedLink = externalLink.trim();
+      if (!trimmedLink) {
+        toast({ variant: "destructive", title: "กรุณาวางลิงก์งานหรือคลิปวิดีโอก่อนส่ง" });
+        return;
+      }
+      const normalized = /^https?:\/\//i.test(trimmedLink) ? trimmedLink : `https://${trimmedLink}`;
+      try {
+        const u = new URL(normalized);
+        if (u.protocol !== "http:" && u.protocol !== "https:") {
+          throw new Error("Invalid protocol");
+        }
+      } catch {
+        toast({
+          variant: "destructive",
+          title: "รูปแบบลิงก์ URL ไม่ถูกต้อง",
+          description: "กรุณาวางลิงก์ที่ขึ้นต้นด้วย https:// หรือ http://",
+        });
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        await submitAssignment({
+          assignmentId: assignment.id,
+          classId: assignment.classId,
+          studentId,
+          studentName,
+          dueDate: assignment.dueDate,
+          submissionType: "link",
+          content: content.trim() || null,
+          fileName: null,
+          externalLink: normalized,
+          attachments: [
+            {
+              id: `link_${Date.now()}`,
+              name: "ลิงก์งาน / คลิปวิดีโอ",
+              url: normalized,
+              kind: "link",
+            },
+          ],
+        });
+        toast({ title: "ส่งลิงก์งานสำเร็จ" });
+        onSubmitted();
+      } catch (err) {
+        toast({
+          variant: "destructive",
+          title: "ส่งงานไม่สำเร็จ",
+          description: err instanceof Error ? err.message : undefined,
+        });
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!content.trim() && attachments.length === 0) {
       toast({ variant: "destructive", title: "กรุณาพิมพ์คำตอบหรือแนบไฟล์งานก่อนส่ง" });
       return;
@@ -173,8 +302,10 @@ function SubmitAssignmentModal({
         studentId,
         studentName,
         dueDate: assignment.dueDate,
+        submissionType: "file",
         content: content.trim() || null,
         fileName: attachments[0]?.name ?? null,
+        externalLink: null,
         attachments,
       });
       toast({ title: "ส่งงานสำเร็จ" });
@@ -239,14 +370,132 @@ function SubmitAssignmentModal({
           className="w-full px-4 py-3 rounded-xl bg-background/60 border border-border focus:outline-none focus:ring-2 focus:ring-ring text-foreground resize-none mb-4 text-sm"
         />
 
-        <div className="mb-6">
-          <ClassroomAttachmentUploader
-            attachments={attachments}
-            onChange={setAttachments}
-            folderPath={`submissions/${assignment.id}/${studentId}`}
-            label="แนบไฟล์งานที่จะส่งครู (รูปถ่ายการบ้าน / PDF / เอกสาร / ลิงก์)"
-            disabled={submitting}
-          />
+        {/* 2-Tab Submission Type Switcher */}
+        <div className="mb-5 space-y-3">
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-muted border border-border">
+            <button
+              type="button"
+              onClick={() => {
+                setSubmitTab("file");
+                setVideoAlertMsg("");
+              }}
+              className={`py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                submitTab === "file"
+                  ? "bg-card text-primary shadow-xs border border-border"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <i className="fa-solid fa-file-arrow-up" />
+              <span>อัปโหลดไฟล์เอกสาร / รูปภาพ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSubmitTab("link");
+                setVideoAlertMsg("");
+              }}
+              className={`py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                submitTab === "link"
+                  ? "bg-card text-primary shadow-xs border border-border"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <i className="fa-solid fa-link" />
+              <span>แนบลิงก์งาน / คลิปวิดีโอ</span>
+            </button>
+          </div>
+
+          {submitTab === "file" ? (
+            <div className="space-y-3">
+              {videoAlertMsg && (
+                <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/30 text-xs text-destructive space-y-2">
+                  <p className="font-semibold">{videoAlertMsg}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubmitTab("link");
+                      setVideoAlertMsg("");
+                    }}
+                    className="px-3 py-1 rounded-lg bg-destructive text-destructive-foreground text-[11px] font-bold cursor-pointer"
+                  >
+                    เปลี่ยนไปแท็บ แนบลิงก์งาน / คลิปวิดีโอ
+                  </button>
+                </div>
+              )}
+
+              <div className="rounded-xl border-2 border-dashed border-border bg-muted/30 p-4 text-center space-y-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept={ALLOWED_ACCEPT_ATTR}
+                  disabled={submitting || uploadingFile}
+                  onChange={(e) => handleFileSelect(e.target.files)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={submitting || uploadingFile}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-4 py-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <i className={`fa-solid ${uploadingFile ? "fa-circle-notch fa-spin" : "fa-cloud-arrow-up"}`} />
+                  {uploadingFile ? `กำลังอัปโหลด (${uploadProgress}%)...` : "เลือกไฟล์เอกสาร / รูปภาพ"}
+                </button>
+                <p className="text-[11px] text-muted-foreground">
+                  รองรับ PDF, Word, Excel, PowerPoint, รูปภาพ (JPG/PNG) และ ZIP ขนาดไม่เกิน 15 MB (ไม่อนุญาตไฟล์วิดีโอ)
+                </p>
+              </div>
+
+              {attachments.filter((a) => a.kind !== "link").length > 0 && (
+                <div className="space-y-1.5">
+                  {attachments
+                    .filter((a) => a.kind !== "link")
+                    .map((att) => (
+                      <div
+                        key={att.id}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-muted/50 border border-border text-xs"
+                      >
+                        <div className="min-w-0 truncate">
+                          <span className="font-semibold text-foreground">{att.name}</span>
+                          {att.size ? (
+                            <span className="ml-1.5 text-[10px] text-muted-foreground">
+                              ({formatFileSize(att.size)})
+                            </span>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                          }
+                          className="text-destructive hover:underline text-[11px] font-semibold shrink-0 cursor-pointer"
+                        >
+                          ลบ
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-4">
+              <label className="block text-xs font-bold text-foreground">
+                ลิงก์งาน / คลิปวิดีโอ (URL)
+              </label>
+              <input
+                type="url"
+                value={externalLink}
+                onChange={(e) => setExternalLink(e.target.value)}
+                placeholder="https://www.youtube.com/watch?v=... หรือ https://drive.google.com/..."
+                disabled={submitting}
+                className="w-full h-10 px-3 rounded-lg border border-input bg-background text-xs font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                วางลิงก์วิดีโอจาก YouTube, Google Drive ส่วนตัว หรือ Canva โดยตั้งค่าเปิดสิทธิ์การเข้าถึงให้ครูดูได้
+              </p>
+            </div>
+          )}
         </div>
 
         <button
