@@ -199,6 +199,21 @@ export function AdminGradesPromotionTab({
     if (!schoolId) return;
     setUpdatingLock(true);
     try {
+      if (db) {
+        const lockId = `${schoolId}__${academicYear}__${semester}`;
+        await setDoc(
+          doc(db, "school_grade_locks", lockId),
+          {
+            schoolId,
+            academicYear,
+            semester,
+            isLocked: targetLocked,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true },
+        );
+      }
+
       const res = await fetch("/api/school/grades/lock", {
         method: "POST",
         headers: {
@@ -214,24 +229,9 @@ export function AdminGradesPromotionTab({
         }),
       }).catch(() => null);
 
-      if (res && !res.ok) {
+      if (res && !res.ok && res.status !== 404 && res.status !== 405) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || "ไม่สามารถอัปเดตสถานะล็อกเกรดได้");
-      }
-
-      if (db) {
-        const lockId = `${schoolId}__${academicYear}__${semester}`;
-        await setDoc(
-          doc(db, "school_grade_locks", lockId),
-          {
-            schoolId,
-            academicYear,
-            semester,
-            isLocked: targetLocked,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true },
-        );
       }
 
       setIsLocked(targetLocked);
