@@ -2474,24 +2474,44 @@ export default function AdminDashboard() {
                             <span className="text-xs font-bold text-slate-800">
                               ระดับชั้น {grade} ({rooms.length} ห้อง)
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nums = rooms.map((r) => {
-                                  const m = r.match(/\/(\d+)$/);
-                                  return m ? parseInt(m[1], 10) : 0;
-                                });
-                                const nextNum = Math.max(0, ...nums) + 1;
-                                const newRoom = `${grade}/${nextNum}`;
-                                setSchoolRoomsByGrade((prev) => ({
-                                  ...prev,
-                                  [grade]: [...rooms, newRoom],
-                                }));
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <i className="fa-solid fa-plus text-[10px]" /> เพิ่มห้อง {grade}/{rooms.length + 1}
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nums = rooms.map((r) => {
+                                    const m = r.match(/\/(\d+)$/);
+                                    return m ? parseInt(m[1], 10) : 0;
+                                  });
+                                  const nextNum = Math.max(0, ...nums) + 1;
+                                  const newRoom = `${grade}/${nextNum}`;
+                                  setSchoolRoomsByGrade((prev) => ({
+                                    ...prev,
+                                    [grade]: [...rooms, newRoom],
+                                  }));
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <i className="fa-solid fa-plus text-[10px]" /> เพิ่มห้อง {grade}/{rooms.length + 1}
+                              </button>
+                              {schoolGradeLevels.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSchoolGradeLevels((prev) => prev.filter((g) => g !== grade));
+                                    setSchoolRoomsByGrade((prev) => {
+                                      const next = { ...prev };
+                                      delete next[grade];
+                                      return next;
+                                    });
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-semibold transition inline-flex items-center gap-1 cursor-pointer"
+                                  title={`ลบระดับชั้น ${grade} ออกจากโรงเรียน`}
+                                >
+                                  <i className="fa-solid fa-trash-can text-[10px]" />
+                                  <span>ลบชั้น</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
                             {rooms.map((rm) => (

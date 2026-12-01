@@ -5,6 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 import { lookupThaiPostalCode, SPM_AREAS } from "@/lib/thai-geo";
 import {
   SCHOOL_GRADE_GROUPS,
+  sortThaiGrades,
   getDefaultGradesForAffiliation,
   buildDefaultRoomsByGrade,
 } from "@/lib/firestore";
@@ -360,7 +361,7 @@ export default function AdminRegister() {
                     ระดับชั้นที่โรงเรียนเปิดสอน ({selectedGrades.length} ชั้น)
                   </span>
                   <span className="text-[10px] text-muted-foreground">
-                    ปรับเพิ่ม/ลดห้องแต่ละชั้นได้ภายหลังในแผงแอดมิน
+                    คลิกเพื่อเพิ่มหรือลบชั้นได้อิสระ (ปรับเพิ่มห้อง ป.1/1, 1/2 ฯลฯ ได้ในแผงแอดมิน)
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -374,7 +375,7 @@ export default function AdminRegister() {
                           if (allIn) {
                             setSelectedGrades((prev) => prev.filter((g) => !grp.grades.includes(g)));
                           } else {
-                            setSelectedGrades((prev) => Array.from(new Set([...prev, ...grp.grades])));
+                            setSelectedGrades((prev) => sortThaiGrades([...prev, ...grp.grades]));
                           }
                         }}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
@@ -397,7 +398,9 @@ export default function AdminRegister() {
                         type="button"
                         onClick={() =>
                           setSelectedGrades((prev) =>
-                            prev.includes(grade) ? prev.filter((x) => x !== grade) : [...prev, grade],
+                            prev.includes(grade)
+                              ? prev.filter((x) => x !== grade)
+                              : sortThaiGrades([...prev, grade]),
                           )
                         }
                         className={`px-2 py-0.5 rounded text-[11px] font-medium border transition cursor-pointer ${
@@ -406,7 +409,7 @@ export default function AdminRegister() {
                             : "bg-card text-muted-foreground border-border hover:bg-muted"
                         }`}
                       >
-                        {grade}
+                        {active ? `✓ ${grade}` : `+ ${grade}`}
                       </button>
                     );
                   })}
