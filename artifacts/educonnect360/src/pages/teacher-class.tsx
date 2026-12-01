@@ -343,6 +343,8 @@ export default function TeacherClass() {
   const checkedInToday = attendance.filter((a) => a.status !== "absent").length;
   const todayRate = rosterSize > 0 ? Math.min(100, Math.round((checkedInToday / rosterSize) * 100)) : 0;
   const qrValue = session ? `EDUCONNECT360:${cls.id}:${session.id}` : "";
+  const isHomeroomClass =
+    cls.name.startsWith("ห้องเรียน ") || cls.name.startsWith("ห้องเรียนประจำชั้น");
 
   return (
     <div className="min-h-[100dvh] w-full bg-background overflow-x-clip font-sans">
@@ -359,10 +361,20 @@ export default function TeacherClass() {
                 ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15"
                 : "border-border bg-card hover:bg-muted text-foreground"
             }`}
-            title="ตั้งค่าบอทและกลุ่ม LINE ประจำรายวิชานี้"
+            title={
+              isHomeroomClass
+                ? "ตั้งค่าบอทและกลุ่ม LINE ห้องที่ปรึกษา"
+                : "ตั้งค่าบอทและกลุ่ม LINE ประจำรายวิชานี้"
+            }
           >
             <i className="fa-brands fa-line text-sm" />
-            <span>{cls.lineGroupId ? "กลุ่ม LINE เชื่อมต่อแล้ว" : "ตั้งค่ากลุ่ม LINE วิชานี้"}</span>
+            <span>
+              {cls.lineGroupId
+                ? "กลุ่ม LINE เชื่อมต่อแล้ว"
+                : isHomeroomClass
+                  ? "ตั้งค่ากลุ่ม LINE ห้องที่ปรึกษา"
+                  : "ตั้งค่ากลุ่ม LINE วิชานี้"}
+            </span>
           </button>
           <button
             type="button"
@@ -398,7 +410,7 @@ export default function TeacherClass() {
             cls.name.startsWith("ห้องเรียน ") || cls.name.startsWith("ห้องเรียนประจำชั้น");
           const tabList = isHomeroomClass
             ? [
-                { id: "overview" as const, label: "ภาพรวม (โฮมรูม & รายคาบ)", icon: "fa-chart-line" },
+                { id: "overview" as const, label: "ภาพรวม (เข้าแถว & รายคาบ)", icon: "fa-chart-line" },
                 { id: "grades" as const, label: "ดูผลการเรียน (0 / ร / มส / มผ.)", icon: "fa-award" },
               ]
             : [

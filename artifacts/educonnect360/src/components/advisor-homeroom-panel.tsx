@@ -21,6 +21,7 @@ import {
   getOrCreateTodaySession,
   updateOrSetStudentAttendance,
 } from "@/lib/firestore";
+import { sendLineGroupNotification } from "@/lib/line-notify";
 import type {
   Attendance,
   AttendanceStatus,
@@ -105,6 +106,7 @@ export function AdvisorHomeroomPanel({
   // Manual roll-call state
   const [markingStudentId, setMarkingStudentId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
+  const [sendingLine, setSendingLine] = useState(false);
 
   // Daily substitute teacher state
   const [schoolTeachers, setSchoolTeachers] = useState<User[]>([]);
@@ -423,26 +425,85 @@ export function AdvisorHomeroomPanel({
     }
   }
 
-  function handleCopyDailyParentReport() {
-    const presentList = students.filter((s) => attendanceByStudent.get(s.id)?.status === "present").length;
+  function buildDailyAssemblyReport() {
+    const presentCount = students.filter((s) => attendanceByStudent.get(s.id)?.status === "present").length;
     const lateList = students.filter((s) => attendanceByStudent.get(s.id)?.status === "late");
     const excusedList = students.filter((s) => attendanceByStudent.get(s.id)?.status === "excused");
     const absentList = students.filter((s) => attendanceByStudent.get(s.id)?.status === "absent");
+    const dateLabel = new Date(`${selectedDate}T00:00:00`).toLocaleDateString("th-TH", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
 
     const lines = [
-      `📋 รายงานการเข้าเรียนประจำวัน ห้อง ${cls.gradeLevel || cls.name}`,
-      `วันที่ ${new Date(`${selectedDate}T00:00:00`).toLocaleDateString("th-TH", { day: "numeric", month: "long", year: "numeric" })}`,
+      `📋 สรุปการเข้าแถวประจำวัน ห้อง ${cls.gradeLevel || cls.name}`,
+      `วันที่ ${dateLabel}`,
       `นักเรียนทั้งหมด ${students.length} คน`,
-      `🟢 มาเรียน: ${presentList} คน`,
+      `🟢 มาเข้าแถว: ${presentCount} คน`,
       `🟡 มาสาย: ${lateList.length} คน${lateList.length > 0 ? ` (${lateList.map((s) => s.fullName).join(", ")})` : ""}`,
       `🔵 ลา: ${excusedList.length} คน${excusedList.length > 0 ? ` (${excusedList.map((s) => s.fullName).join(", ")})` : ""}`,
-      `🔴 ขาดเรียน: ${absentList.length} คน${absentList.length > 0 ? ` (${absentList.map((s) => s.fullName).join(", ")})` : ""}`,
+      `🔴 ขาด/ไม่มาเข้าแถว: ${absentList.length} คน${absentList.length > 0 ? ` (${absentList.map((s) => s.fullName).join(", ")})` : ""}`,
     ];
-    navigator.clipboard?.writeText(lines.join("\n"));
+    return { text: lines.join("\n"), hasAbsent: absentList.length > 0 };
+  }
+
+  function handleCopyDailyParentReport() {
+    const { text } = buildDailyAssemblyReport();
+    navigator.clipboard?.writeText(text);
     toast({
-      title: "คัดลอกรายงานส่งผู้ปกครองแล้ว",
+      title: "คัดลอกรายงานเข้าแถวแล้ว",
       description: "สามารถนำไปวางส่งในกลุ่ม LINE ผู้ปกครองได้ทันที",
     });
+  }
+
+  async function handleSendLineAssemblyReport() {
+    const targetGroupId = (cls.lineGroupId || profile?.advisorLineGroupId || "").trim();
+    const targetToken = (
+      cls.lineChannelAccessToken ||
+      profile?.advisorLineChannelAccessToken ||
+      ""
+    ).trim();
+
+    if (!targetGroupId) {
+      toast({
+        variant: "destructive",
+        title: "ยังไม่ได้ตั้งค่ากลุ่ม LINE ห้องที่ปรึกษา",
+        description: "กรุณากดปุ่ม 'ตั้งค่ากลุ่ม LINE ห้องที่ปรึกษา' ด้านบนขวาเพื่อใส่ Group ID ก่อนส่งแจ้งเตือน",
+      });
+      return;
+    }
+
+    const { text, hasAbsent } = buildDailyAssemblyReport();
+    setSendingLine(true);
+    try {
+      const result = await sendLineGroupNotification({
+        channelAccessToken: targetToken || undefined,
+        groupId: targetGroupId,
+        type: "announcement",
+        title: `สรุปการเช็กชื่อเข้าแถว (${cls.gradeLevel || cls.name})`,
+        content: text,
+        className: cls.name,
+        gradeLevel: cls.gradeLevel,
+        teacherName: profile?.fullName || profile?.displayName,
+        priority: hasAbsent ? "urgent" : "normal",
+      });
+      if (!result.ok) {
+        throw new Error(result.error || "ส่งข้อความเข้ากลุ่ม LINE ไม่สำเร็จ");
+      }
+      toast({
+        title: "ส่งแจ้งเตือนเข้ากลุ่ม LINE สำเร็จ",
+        description: `ส่งสรุปการเข้าแถวห้อง ${cls.gradeLevel || cls.name} เข้ากลุ่ม LINE เรียบร้อยแล้ว`,
+      });
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "ส่งแจ้งเตือนเข้ากลุ่ม LINE ไม่สำเร็จ",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSendingLine(false);
+    }
   }
 
   return (
@@ -453,7 +514,7 @@ export function AdvisorHomeroomPanel({
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-base sm:text-lg font-bold text-foreground">
-                เช็กชื่อโฮมรูมโดยครูที่ปรึกษา (ติ๊กเอง ไม่มี QR)
+                เช็กชื่อเข้าแถวโดยครูที่ปรึกษา (ติ๊กเอง ไม่มี QR)
               </h3>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
@@ -468,7 +529,7 @@ export function AdvisorHomeroomPanel({
               </span>
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              ระบบเช็กชื่อโฮมรูมจะเปิดทุกวันเวลา 07:30 – 08:30 น.
+              ระบบเช็กชื่อเข้าแถวจะเปิดทุกวันเวลา 07:30 – 08:30 น.
               {isSubstituteUser && " · คุณกำลังเช็กชื่อแทนครูที่ปรึกษา (ระบบจะแจ้งเตือนแอดมินอัตโนมัติ)"}
             </p>
           </div>
@@ -481,7 +542,16 @@ export function AdvisorHomeroomPanel({
               className="h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
             >
               <i className={`fa-solid ${markingAll ? "fa-circle-notch fa-spin" : "fa-check-double"}`} />
-              เช็กมาเรียนทุกคน
+              เช็กมาเข้าแถวทุกคน
+            </button>
+            <button
+              type="button"
+              disabled={sendingLine || students.length === 0}
+              onClick={handleSendLineAssemblyReport}
+              className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shadow-xs"
+            >
+              <i className={`fa-brands ${sendingLine ? "fa-solid fa-circle-notch fa-spin" : "fa-line"}`} />
+              {sendingLine ? "กำลังส่ง LINE..." : "ส่งแจ้งเตือนเข้าไลน์กลุ่ม"}
             </button>
             <button
               type="button"
@@ -489,7 +559,7 @@ export function AdvisorHomeroomPanel({
               className="h-9 px-3.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground inline-flex items-center gap-1.5 cursor-pointer"
             >
               <i className="fa-solid fa-copy text-primary" />
-              คัดลอกรายงานส่งผู้ปกครอง
+              คัดลอกรายงาน
             </button>
           </div>
         </div>
@@ -629,7 +699,7 @@ export function AdvisorHomeroomPanel({
               <thead className="bg-muted/60 border-b border-border text-muted-foreground">
                 <tr>
                   <th className="py-2.5 px-3 font-bold">นักเรียน</th>
-                  <th className="py-2.5 px-2 text-center font-bold whitespace-nowrap">โฮมรูม</th>
+                  <th className="py-2.5 px-2 text-center font-bold whitespace-nowrap">เข้าแถว</th>
                   {subjectColumns.length === 0 ? (
                     <th className="py-2.5 px-3 text-center font-normal text-muted-foreground">
                       (ยังไม่มีรายวิชาเช็กชื่อในวันนี้)
