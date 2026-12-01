@@ -193,6 +193,116 @@ export function buildSchoolId(
   return `sch_${hex1}${hex2}`;
 }
 
+export const SCHOOL_GRADE_GROUPS: Array<{
+  id: string;
+  label: string;
+  grades: string[];
+}> = [
+  { id: "kindergarten", label: "อนุบาล (อ.1–อ.3)", grades: ["อ.1", "อ.2", "อ.3"] },
+  { id: "primary", label: "ประถมศึกษา (ป.1–ป.6)", grades: ["ป.1", "ป.2", "ป.3", "ป.4", "ป.5", "ป.6"] },
+  { id: "junior", label: "มัธยมต้น / ขยายโอกาส (ม.1–ม.3)", grades: ["ม.1", "ม.2", "ม.3"] },
+  { id: "senior", label: "มัธยมปลาย (ม.4–ม.6)", grades: ["ม.4", "ม.5", "ม.6"] },
+  { id: "vocational_cert", label: "ปวช. (ปวช.1–ปวช.3)", grades: ["ปวช.1", "ปวช.2", "ปวช.3"] },
+  { id: "vocational_dip", label: "ปวส. (ปวส.1–ปวส.2)", grades: ["ปวส.1", "ปวส.2"] },
+];
+
+const CANONICAL_GRADE_ORDER = SCHOOL_GRADE_GROUPS.flatMap((g) => g.grades);
+
+export function sortThaiGrades(grades: string[]): string[] {
+  return Array.from(new Set(grades)).sort((a, b) => {
+    const ia = CANONICAL_GRADE_ORDER.indexOf(a);
+    const ib = CANONICAL_GRADE_ORDER.indexOf(b);
+    if (ia === -1 && ib === -1) return a.localeCompare(b, "th");
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  });
+}
+
+export function getDefaultGradesForAffiliation(affiliation?: string): string[] {
+  if (affiliation === "สพป.") {
+    // โรงเรียน สพป. ค่าเริ่มต้น: อนุบาล 2, อนุบาล 3 ถึง ป.6 (ม.1-ม.3 ขยายโอกาสให้แอดมินกดเพิ่มเองได้)
+    return ["อ.2", "อ.3", "ป.1", "ป.2", "ป.3", "ป.4", "ป.5", "ป.6"];
+  }
+  if (affiliation === "สพม.") {
+    return ["ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6"];
+  }
+  if (affiliation === "สอศ.") {
+    // อาชีวศึกษา (สอศ.) ค่าเริ่มต้น: ปวช.1–ปวช.3 และ ปวส.1–ปวส.2
+    return ["ปวช.1", "ปวช.2", "ปวช.3", "ปวส.1", "ปวส.2"];
+  }
+  if (affiliation === "สพฐ." || affiliation === "สช." || affiliation === "กทม.") {
+    return ["อ.2", "อ.3", "ป.1", "ป.2", "ป.3", "ป.4", "ป.5", "ป.6"];
+  }
+  return ["ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6"];
+}
+
+export function buildDefaultRoomsByGrade(
+  gradeLevels: string[],
+  roomsPerGrade = 3,
+): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+  for (const g of gradeLevels) {
+    result[g] = Array.from({ length: roomsPerGrade }, (_, i) => `${g}/${i + 1}`);
+  }
+  return result;
+}
+
+export async function getSchoolStructure(
+  schoolId?: string,
+  fallbackAffiliation?: string,
+): Promise<{ gradeLevels: string[]; roomsByGrade: Record<string, string[]> }> {
+  const defaultGrades = getDefaultGradesForAffiliation(fallbackAffiliation);
+  const defaultRooms = buildDefaultRoomsByGrade(defaultGrades);
+  if (!schoolId) {
+    return { gradeLevels: defaultGrades, roomsByGrade: defaultRooms };
+  }
+  try {
+    const database = requireDb();
+    const snap = await getDoc(doc(database, "schools", schoolId));
+    if (snap.exists()) {
+      const data = snap.data();
+      const grades =
+        Array.isArray(data.gradeLevels) && data.gradeLevels.length > 0
+          ? (data.gradeLevels as string[])
+          : getDefaultGradesForAffiliation((data.affiliation as string) || fallbackAffiliation);
+      const savedRooms =
+        data.roomsByGrade && typeof data.roomsByGrade === "object"
+          ? (data.roomsByGrade as Record<string, string[]>)
+          : {};
+      const roomsByGrade: Record<string, string[]> = {};
+      for (const g of grades) {
+        roomsByGrade[g] =
+          Array.isArray(savedRooms[g]) && savedRooms[g].length > 0
+            ? savedRooms[g]
+            : [`${g}/1`, `${g}/2`, `${g}/3`];
+      }
+      return { gradeLevels: grades, roomsByGrade };
+    }
+  } catch (err) {
+    console.warn("getSchoolStructure error:", err);
+  }
+  return { gradeLevels: defaultGrades, roomsByGrade: defaultRooms };
+}
+
+export async function saveSchoolStructure(
+  schoolId: string,
+  gradeLevels: string[],
+  roomsByGrade: Record<string, string[]>,
+): Promise<void> {
+  if (!schoolId) throw new Error("ไม่พบรหัสสถานศึกษา");
+  const database = requireDb();
+  await setDoc(
+    doc(database, "schools", schoolId),
+    {
+      gradeLevels,
+      roomsByGrade,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  );
+}
+
 /**
  * Ensures a canonical school record exists in `schools/{schoolId}` and returns the `schoolId`.
  */
@@ -215,6 +325,15 @@ export async function ensureSchoolRecord(
   const ref = doc(database, "schools", schoolId);
   const existing = await getDoc(ref);
   if (!existing.exists()) {
+    const resolvedGrades =
+      Array.isArray(schoolInfo.gradeLevels) && schoolInfo.gradeLevels.length > 0
+        ? schoolInfo.gradeLevels
+        : getDefaultGradesForAffiliation(schoolInfo.affiliation);
+    const resolvedRooms =
+      schoolInfo.roomsByGrade && Object.keys(schoolInfo.roomsByGrade).length > 0
+        ? schoolInfo.roomsByGrade
+        : buildDefaultRoomsByGrade(resolvedGrades);
+
     await setDoc(ref, {
       id: schoolId,
       schoolName: schoolInfo.schoolName.trim(),
@@ -230,6 +349,8 @@ export async function ensureSchoolRecord(
       normalizedProvince: normalizeProvince(schoolInfo.province),
       normalizedDistrict: normalizeDistrict(schoolInfo.district),
       normalizedSubDistrict: normalizeSubDistrict(schoolInfo.subDistrict),
+      gradeLevels: resolvedGrades,
+      roomsByGrade: resolvedRooms,
       createdByUid: createdByUid || "",
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -584,6 +705,9 @@ export async function createClass(input: {
   teacherName: string;
   schoolId?: string;
   schoolName?: string;
+  lineChannelAccessToken?: string;
+  lineGroupId?: string;
+  lineGroupName?: string;
 }): Promise<Class> {
   const database = requireDb();
   const normalizedGrade = normalizeGradeRoom(input.gradeLevel);
@@ -645,6 +769,10 @@ export async function createClass(input: {
     schoolName: input.schoolName || null,
     joinCode,
     studentIds: autoStudentIds,
+    lineChannelAccessToken: (input.lineChannelAccessToken || "").trim() || null,
+    lineGroupId: (input.lineGroupId || "").trim() || null,
+    lineGroupName: (input.lineGroupName || "").trim() || null,
+    lineNotifyEnabled: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -3501,6 +3629,24 @@ export function normalizeGradeRoom(raw?: string): string {
 
   // Convert English "M.1/1" or "M1/1" or "Grade 1"
   clean = clean.replace(/^[Mm]\.?/, "ม.");
+
+  // Check for vocational ปวช.1-3 / ปวส.1-2
+  const vocMatch = clean.match(/^(ปวช|ปวส)\.?([1-3])(?:\/([0-9]+))?$/);
+  if (vocMatch) {
+    const level = vocMatch[1];
+    const year = vocMatch[2];
+    const room = vocMatch[3] || "1";
+    return `${level}.${year}/${room}`;
+  }
+
+  // Check for kindergarten อ.1-3 or primary ป.1-6
+  const elemMatch = clean.match(/^(อ|ป)\.?([1-6])(?:\/([0-9]+))?$/);
+  if (elemMatch) {
+    const level = elemMatch[1];
+    const year = elemMatch[2];
+    const room = elemMatch[3] || "1";
+    return `${level}.${year}/${room}`;
+  }
 
   // Check for "มัธยมศึกษาปีที่ X" or "มัธยม X"
   const mathayomMatch = clean.match(/(?:มัธยมศึกษาปีที่|มัธยม|ม\.)\s*([1-6])(?:\/([0-9]+))?/);

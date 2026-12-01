@@ -3,6 +3,11 @@ import { Link, useLocation } from "wouter";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { lookupThaiPostalCode, SPM_AREAS } from "@/lib/thai-geo";
+import {
+  SCHOOL_GRADE_GROUPS,
+  getDefaultGradesForAffiliation,
+  buildDefaultRoomsByGrade,
+} from "@/lib/firestore";
 import type { User as FirebaseUser } from "firebase/auth";
 
 export default function AdminRegister() {
@@ -13,6 +18,9 @@ export default function AdminRegister() {
   // School & Location state (แบ่งออกตามโรงเรียน ใช้เลขไปรษณีย์เพื่อตรวจพื้นที่ พร้อมที่ตั้งและหมู่)
   const [schoolName, setSchoolName] = useState("");
   const [affiliation, setAffiliation] = useState("สพม.");
+  const [selectedGrades, setSelectedGrades] = useState<string[]>(() =>
+    getDefaultGradesForAffiliation("สพม."),
+  );
   const [secArea, setSecArea] = useState("");
   const [address, setAddress] = useState("");
   const [moo, setMoo] = useState("");
@@ -208,6 +216,10 @@ export default function AdminRegister() {
           province: province.trim() || undefined,
           district: district.trim() || undefined,
           subDistrict: subDistrict.trim() || undefined,
+          gradeLevels: selectedGrades.length > 0 ? selectedGrades : getDefaultGradesForAffiliation(affiliation),
+          roomsByGrade: buildDefaultRoomsByGrade(
+            selectedGrades.length > 0 ? selectedGrades : getDefaultGradesForAffiliation(affiliation),
+          ),
         },
         password
       );
@@ -300,6 +312,7 @@ export default function AdminRegister() {
                     onChange={(e) => {
                       const val = e.target.value;
                       setAffiliation(val);
+                      setSelectedGrades(getDefaultGradesForAffiliation(val));
                       if (val === "สพม." && !secArea && province) {
                         const matched = SPM_AREAS.find((a) => a.includes(province));
                         if (matched) setSecArea(matched);
@@ -312,10 +325,7 @@ export default function AdminRegister() {
                     <option value="สพฐ.">สำนักงานคณะกรรมการการศึกษาขั้นพื้นฐาน (สพฐ.)</option>
                     <option value="สช.">สำนักงานคณะกรรมการส่งเสริมการศึกษาเอกชน (สช.)</option>
                     <option value="กทม.">กรุงเทพมหานคร (กทม.)</option>
-                    <option value="อปท.">องค์กรปกครองส่วนท้องถิ่น (อปท.)</option>
                     <option value="สอศ.">สำนักงานคณะกรรมการการอาชีวศึกษา (สอศ.)</option>
-                    <option value="อุดมศึกษา">สถาบันอุดมศึกษา / มหาวิทยาลัย</option>
-                    <option value="อื่นๆ">อื่นๆ</option>
                   </select>
                 </div>
 
@@ -340,6 +350,66 @@ export default function AdminRegister() {
                     </datalist>
                     <i className="fa-solid fa-landmark absolute right-3.5 top-3.5 text-muted-foreground/60 text-xs pointer-events-none" />
                   </div>
+                </div>
+              </div>
+
+              {/* 2.5 เลือกระดับชั้นที่โรงเรียนเปิดสอน */}
+              <div className="p-3 rounded-xl bg-background/70 border border-border space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-semibold text-foreground">
+                    ระดับชั้นที่โรงเรียนเปิดสอน ({selectedGrades.length} ชั้น)
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">
+                    ปรับเพิ่ม/ลดห้องแต่ละชั้นได้ภายหลังในแผงแอดมิน
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {SCHOOL_GRADE_GROUPS.map((grp) => {
+                    const allIn = grp.grades.every((g) => selectedGrades.includes(g));
+                    return (
+                      <button
+                        key={grp.id}
+                        type="button"
+                        onClick={() => {
+                          if (allIn) {
+                            setSelectedGrades((prev) => prev.filter((g) => !grp.grades.includes(g)));
+                          } else {
+                            setSelectedGrades((prev) => Array.from(new Set([...prev, ...grp.grades])));
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                          allIn
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-card text-muted-foreground border-border hover:bg-muted"
+                        }`}
+                      >
+                        {grp.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {SCHOOL_GRADE_GROUPS.flatMap((g) => g.grades).map((grade) => {
+                    const active = selectedGrades.includes(grade);
+                    return (
+                      <button
+                        key={grade}
+                        type="button"
+                        onClick={() =>
+                          setSelectedGrades((prev) =>
+                            prev.includes(grade) ? prev.filter((x) => x !== grade) : [...prev, grade],
+                          )
+                        }
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium border transition cursor-pointer ${
+                          active
+                            ? "bg-primary/15 text-primary border-primary/40 font-bold"
+                            : "bg-card text-muted-foreground border-border hover:bg-muted"
+                        }`}
+                      >
+                        {grade}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

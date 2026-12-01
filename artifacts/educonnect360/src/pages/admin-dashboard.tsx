@@ -24,13 +24,19 @@ import {
   deleteClass,
   getLangMindConfig,
   saveLangMindConfig,
+  SCHOOL_GRADE_GROUPS,
+  sortThaiGrades,
+  getSchoolStructure,
+  saveSchoolStructure,
+  updateTeacherContactProfile,
 } from "@/lib/firestore";
 import { parseExcelOrCsv, exportToExcel } from "@/lib/excel-helper";
 import { CreateStudentDialog } from "@/components/create-student-dialog";
 import { TeacherProfileModal } from "@/components/teacher-profile-modal";
 import { AdminScheduleManager } from "@/components/admin-schedule-manager";
-import { CreateClassModal } from "@/components/create-class-modal";
+import { AdminCreateClassModal } from "@/components/admin-create-class-modal";
 import { SchoolAiAgentsManager } from "@/components/school-ai-agents-manager";
+import { SchoolDriveSettingsCard } from "@/components/school-drive-settings-card";
 import { useThemeToggle } from "@/components/teacher-nav";
 
 export default function AdminDashboard() {
@@ -39,7 +45,7 @@ export default function AdminDashboard() {
   const { isDark, toggleTheme } = useThemeToggle();
 
   const [activeTab, setActiveTab] = useState<
-    "invites" | "whitelist" | "users" | "schedules" | "import-students" | "classes" | "langmind"
+    "invites" | "whitelist" | "users" | "schedules" | "import-students" | "classes" | "langmind" | "drive"
   >("invites");
 
   // Tab: LangMind Integration state
@@ -57,6 +63,13 @@ export default function AdminDashboard() {
     name: string;
     defaultGrade?: string;
   } | null>(null);
+
+  // School Grade & Room Structure + Co-Advisor appointment state
+  const [schoolGradeLevels, setSchoolGradeLevels] = useState<string[]>([]);
+  const [schoolRoomsByGrade, setSchoolRoomsByGrade] = useState<Record<string, string[]>>({});
+  const [showRoomStructureManager, setShowRoomStructureManager] = useState(false);
+  const [savingStructure, setSavingStructure] = useState(false);
+  const [appointingTeacherId, setAppointingTeacherId] = useState<string | null>(null);
 
   // Tab 1: Teacher Invites state
   const [invites, setInvites] = useState<TeacherInvite[]>([]);
@@ -211,6 +224,91 @@ export default function AdminDashboard() {
     }, profile?.schoolId);
     return () => unsubscribe();
   }, [profile?.schoolId]);
+
+  // Load school's configured grade levels and rooms per grade
+  async function loadSchoolStructure() {
+    try {
+      const struct = await getSchoolStructure(profile?.schoolId, profile?.affiliation);
+      setSchoolGradeLevels(struct.gradeLevels);
+      setSchoolRoomsByGrade(struct.roomsByGrade);
+    } catch (err) {
+      console.warn("loadSchoolStructure error:", err);
+    }
+  }
+
+  async function handleSaveSchoolStructure() {
+    if (!profile?.schoolId) {
+      toast({ variant: "destructive", title: "ไม่พบรหัสสถานศึกษา" });
+      return;
+    }
+    if (schoolGradeLevels.length === 0) {
+      toast({ variant: "destructive", title: "กรุณาเลือกระดับชั้นอย่างน้อย 1 ชั้น" });
+      return;
+    }
+    setSavingStructure(true);
+    try {
+      await saveSchoolStructure(profile.schoolId, schoolGradeLevels, schoolRoomsByGrade);
+      toast({
+        title: "บันทึกโครงสร้างระดับชั้นและห้องเรียนสำเร็จ",
+        description: `เปิดสอน ${schoolGradeLevels.length} ระดับชั้น`,
+      });
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "บันทึกไม่สำเร็จ",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSavingStructure(false);
+    }
+  }
+
+  async function handleAppointTeacherAdvisor(teacherId: string, teacherName: string, newAdvisorRoom: string) {
+    setAppointingTeacherId(teacherId);
+    try {
+      await updateTeacherContactProfile(
+        teacherId,
+        { advisorRoom: newAdvisorRoom },
+        profile?.schoolId,
+      );
+      setUsers((prev) =>
+        prev.map((u) =>
+          (u.id || u.uid) === teacherId
+            ? { ...u, advisorRoom: newAdvisorRoom || undefined, gradeLevel: newAdvisorRoom || undefined }
+            : u,
+        ),
+      );
+      toast({
+        title: newAdvisorRoom
+          ? `แต่งตั้งครูที่ปรึกษาห้อง ${newAdvisorRoom} สำเร็จ`
+          : "ยกเลิกตำแหน่งครูที่ปรึกษาสำเร็จ",
+        description: newAdvisorRoom
+          ? `${teacherName} เป็นครูที่ปรึกษาห้อง ${newAdvisorRoom} แล้ว (รองรับที่ปรึกษาร่วมห้องเดียวกันได้)`
+          : `ยกเลิกห้องที่ปรึกษาของ ${teacherName} แล้ว`,
+      });
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "แต่งตั้งครูที่ปรึกษาไม่สำเร็จ",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setAppointingTeacherId(null);
+    }
+  }
+
+  useEffect(() => {
+    loadSchoolStructure();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.schoolId, profile?.affiliation]);
+
+  // Ensure teacher list is loaded whenever Admin opens the Create Class for Teachers modal
+  useEffect(() => {
+    if (showCreateClassModal && users.length === 0) {
+      loadUsersAndTokens();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showCreateClassModal]);
 
   // Fetch Whitelist, Users, and Classes when switching tabs
   useEffect(() => {
@@ -1091,6 +1189,21 @@ export default function AdminDashboard() {
           >
             <i className="fa-solid fa-layer-group" />
             <span>ตั้งค่าฝ่าย AI &amp; LINE</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "drive"}
+            onClick={() => setActiveTab("drive")}
+            className={`inline-flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 shrink-0 cursor-pointer ${
+              activeTab === "drive"
+                ? "border-primary text-primary font-semibold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <i className="fa-brands fa-google-drive" />
+            <span>พื้นที่เก็บข้อมูล (Drive)</span>
           </button>
         </div>
 
@@ -2134,6 +2247,20 @@ export default function AdminDashboard() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => setShowRoomStructureManager((prev) => !prev)}
+                      className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                        showRoomStructureManager
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
+                      }`}
+                      title="ตั้งค่าระดับชั้นและเพิ่ม/ลบห้องเรียนในแต่ละชั้นของโรงเรียน"
+                    >
+                      <i className="fa-solid fa-sliders text-xs" />
+                      <span>ตั้งค่าระดับชั้นและห้อง ({schoolGradeLevels.length} ชั้น)</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={handleDeduplicateClasses}
                       disabled={deduplicating}
                       className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -2229,6 +2356,175 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
+              {/* Collapsible School Grade & Room Structure Manager */}
+              {showRoomStructureManager && (
+                <div className="bg-white rounded-2xl border border-emerald-200 p-5 sm:p-6 shadow-sm space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <i className="fa-solid fa-layer-group text-emerald-600" />
+                        โครงสร้างระดับชั้นและห้องเรียนของโรงเรียน
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        เลือกระดับชั้นที่โรงเรียนเปิดสอน และกดเพิ่ม/ลบห้องในแต่ละชั้นได้อิสระ (เช่น ป.1/1–ป.1/4 หรือ ม.1/1–ม.6/10)
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingStructure}
+                      onClick={handleSaveSchoolStructure}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {savingStructure ? (
+                        <>
+                          <i className="fa-solid fa-circle-notch fa-spin" /> กำลังบันทึก...
+                        </>
+                      ) : (
+                        <>
+                          <i className="fa-solid fa-floppy-disk" /> บันทึกโครงสร้างห้องเรียน
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Grade Group & Individual Grade Toggles */}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {SCHOOL_GRADE_GROUPS.map((grp) => {
+                        const allIn = grp.grades.every((g) => schoolGradeLevels.includes(g));
+                        return (
+                          <button
+                            key={grp.id}
+                            type="button"
+                            onClick={() => {
+                              if (allIn) {
+                                setSchoolGradeLevels((prev) => prev.filter((g) => !grp.grades.includes(g)));
+                              } else {
+                                setSchoolGradeLevels((prev) => sortThaiGrades([...prev, ...grp.grades]));
+                                setSchoolRoomsByGrade((prev) => {
+                                  const next = { ...prev };
+                                  for (const g of grp.grades) {
+                                    if (!next[g] || next[g].length === 0) {
+                                      next[g] = [`${g}/1`, `${g}/2`];
+                                    }
+                                  }
+                                  return next;
+                                });
+                              }
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                              allIn
+                                ? "bg-emerald-600 text-white border-emerald-600"
+                                : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                            }`}
+                          >
+                            {grp.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-[11px] font-semibold text-slate-500 mr-1">
+                        เลือกเปิด/ปิดรายชั้น:
+                      </span>
+                      {SCHOOL_GRADE_GROUPS.flatMap((g) => g.grades).map((grade) => {
+                        const active = schoolGradeLevels.includes(grade);
+                        return (
+                          <button
+                            key={grade}
+                            type="button"
+                            onClick={() => {
+                              if (active) {
+                                setSchoolGradeLevels((prev) => prev.filter((x) => x !== grade));
+                              } else {
+                                setSchoolGradeLevels((prev) => sortThaiGrades([...prev, grade]));
+                                setSchoolRoomsByGrade((prev) => ({
+                                  ...prev,
+                                  [grade]:
+                                    prev[grade] && prev[grade].length > 0
+                                      ? prev[grade]
+                                      : [`${grade}/1`, `${grade}/2`],
+                                }));
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition cursor-pointer ${
+                              active
+                                ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                                : "bg-white text-slate-400 border-slate-200 hover:text-slate-700"
+                            }`}
+                          >
+                            {active ? `✓ ${grade}` : `+ ${grade}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Rooms per Grade */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {schoolGradeLevels.map((grade) => {
+                      const rooms = schoolRoomsByGrade[grade] || [`${grade}/1`];
+                      return (
+                        <div
+                          key={grade}
+                          className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-800">
+                              ระดับชั้น {grade} ({rooms.length} ห้อง)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nums = rooms.map((r) => {
+                                  const m = r.match(/\/(\d+)$/);
+                                  return m ? parseInt(m[1], 10) : 0;
+                                });
+                                const nextNum = Math.max(0, ...nums) + 1;
+                                const newRoom = `${grade}/${nextNum}`;
+                                setSchoolRoomsByGrade((prev) => ({
+                                  ...prev,
+                                  [grade]: [...rooms, newRoom],
+                                }));
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <i className="fa-solid fa-plus text-[10px]" /> เพิ่มห้อง {grade}/{rooms.length + 1}
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {rooms.map((rm) => (
+                              <span
+                                key={rm}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700"
+                              >
+                                <span>{rm}</span>
+                                {rooms.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSchoolRoomsByGrade((prev) => ({
+                                        ...prev,
+                                        [grade]: rooms.filter((x) => x !== rm),
+                                      }))
+                                    }
+                                    className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                                    title={`ลบห้อง ${rm}`}
+                                  >
+                                    <i className="fa-solid fa-xmark text-[10px]" />
+                                  </button>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Teacher-Grouped Class Cards */}
               {loadingSchoolClasses ? (
                 <div className="bg-white rounded-2xl border border-slate-200/80 text-center py-16 text-slate-400 text-sm">
@@ -2293,11 +2589,20 @@ export default function AdminDashboard() {
                                 <h3 className="font-bold text-slate-900 text-sm truncate">
                                   {group.teacherName}
                                 </h3>
-                                {group.advisorRoom && (
-                                  <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-50 text-teal-800 border border-teal-200">
-                                    ที่ปรึกษา {group.advisorRoom}
-                                  </span>
-                                )}
+                                {group.advisorRoom && (() => {
+                                  const coAdvisorCount = teacherUsers.filter(
+                                    (t) =>
+                                      normalizeGradeRoom(t.advisorRoom || t.gradeLevel || "") ===
+                                      normalizeGradeRoom(group.advisorRoom || ""),
+                                  ).length;
+                                  return (
+                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+                                      {coAdvisorCount > 1
+                                        ? `ที่ปรึกษาร่วม ${group.advisorRoom} (${coAdvisorCount} ท่าน)`
+                                        : `ที่ปรึกษา ${group.advisorRoom}`}
+                                    </span>
+                                  );
+                                })()}
                                 <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-200/70 text-slate-700">
                                   {group.classes.length} ห้องเรียน
                                 </span>
@@ -2308,7 +2613,48 @@ export default function AdminDashboard() {
                             </div>
                           </button>
 
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-2 flex-wrap shrink-0">
+                            {!group.isUnassigned && (
+                              <div className="inline-flex items-center gap-1.5">
+                                <span className="text-[11px] text-slate-500 font-medium hidden md:inline">
+                                  ที่ปรึกษาห้อง:
+                                </span>
+                                <select
+                                  disabled={appointingTeacherId === group.teacherId}
+                                  value={group.advisorRoom || ""}
+                                  onChange={(e) =>
+                                    handleAppointTeacherAdvisor(
+                                      group.teacherId,
+                                      group.teacherName,
+                                      e.target.value,
+                                    )
+                                  }
+                                  title="แต่งตั้งครูที่ปรึกษา (เลือกห้องซ้ำกันได้สำหรับครูที่ปรึกษาร่วม)"
+                                  className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                  <option value="">-- ไม่เป็นที่ปรึกษา --</option>
+                                  {group.advisorRoom &&
+                                    !Object.values(schoolRoomsByGrade)
+                                      .flat()
+                                      .includes(group.advisorRoom) && (
+                                      <option value={group.advisorRoom}>{group.advisorRoom}</option>
+                                    )}
+                                  {schoolGradeLevels.map((g) => (
+                                    <optgroup key={g} label={`ระดับชั้น ${g}`}>
+                                      {(schoolRoomsByGrade[g] || [`${g}/1`]).map((rm) => (
+                                        <option key={rm} value={rm}>
+                                          {rm}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  ))}
+                                </select>
+                                {appointingTeacherId === group.teacherId && (
+                                  <i className="fa-solid fa-circle-notch fa-spin text-xs text-emerald-600" />
+                                )}
+                              </div>
+                            )}
+
                             {!group.isUnassigned && (
                               <button
                                 type="button"
@@ -2316,7 +2662,7 @@ export default function AdminDashboard() {
                                   setCreateClassForTeacher({
                                     id: group.teacherId,
                                     name: group.teacherName,
-                                    defaultGrade: group.advisorRoom || "ม.2/1",
+                                    defaultGrade: group.advisorRoom || Object.values(schoolRoomsByGrade).flat()[0] || "ม.2/1",
                                   });
                                   setShowCreateClassModal(true);
                                 }}
@@ -2627,6 +2973,13 @@ export default function AdminDashboard() {
             </div>
           </div>
         )}
+
+        {/* TAB 8: GOOGLE DRIVE STORAGE */}
+        {activeTab === "drive" && (
+          <div className="space-y-6 animate-fade-in">
+            <SchoolDriveSettingsCard />
+          </div>
+        )}
       </main>
 
       <CreateStudentDialog
@@ -2635,7 +2988,7 @@ export default function AdminDashboard() {
         onSuccess={() => loadUsersAndTokens()}
       />
 
-      <CreateClassModal
+      <AdminCreateClassModal
         open={showCreateClassModal}
         onClose={() => {
           setShowCreateClassModal(false);
@@ -2645,8 +2998,11 @@ export default function AdminDashboard() {
           loadSchoolClasses();
           loadUsersAndTokens();
         }}
-        defaultGrade={createClassForTeacher?.defaultGrade || "ม.2/1"}
-        defaultTeacher={createClassForTeacher ? { id: createClassForTeacher.id, name: createClassForTeacher.name } : null}
+        teachers={users.filter((u) => u.role === "teacher" || u.role === "admin")}
+        defaultTeacherId={createClassForTeacher?.id || null}
+        defaultGrade={createClassForTeacher?.defaultGrade || ""}
+        schoolGradeLevels={schoolGradeLevels}
+        schoolRoomsByGrade={schoolRoomsByGrade}
       />
 
       <TeacherProfileModal

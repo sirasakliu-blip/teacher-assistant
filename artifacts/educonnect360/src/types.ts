@@ -57,6 +57,8 @@ export interface School {
   province?: string;
   district?: string;
   subDistrict?: string;
+  gradeLevels?: string[];
+  roomsByGrade?: Record<string, string[]>;
   createdByUid?: string;
   createdAt: string;
   updatedAt: string;
@@ -73,6 +75,8 @@ export interface SchoolLocationInfo {
   province?: string;
   district?: string;
   subDistrict?: string;
+  gradeLevels?: string[];
+  roomsByGrade?: Record<string, string[]>;
 }
 
 /** Teacher Invite Code record, stored in `teacher_invites` collection (doc id = code). */

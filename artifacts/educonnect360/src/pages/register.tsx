@@ -373,10 +373,7 @@ export default function Register() {
                     <option value="สพฐ.">สำนักงานคณะกรรมการการศึกษาขั้นพื้นฐาน (สพฐ.)</option>
                     <option value="สช.">สำนักงานคณะกรรมการส่งเสริมการศึกษาเอกชน (สช.)</option>
                     <option value="กทม.">กรุงเทพมหานคร (กทม.)</option>
-                    <option value="อปท.">องค์กรปกครองส่วนท้องถิ่น (อปท.)</option>
                     <option value="สอศ.">สำนักงานคณะกรรมการการอาชีวศึกษา (สอศ.)</option>
-                    <option value="อุดมศึกษา">สถาบันอุดมศึกษา / มหาวิทยาลัย</option>
-                    <option value="อื่นๆ">อื่นๆ</option>
                   </select>
                 </div>
 
