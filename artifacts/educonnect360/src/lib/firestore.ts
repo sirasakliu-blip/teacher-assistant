@@ -543,11 +543,33 @@ export async function getUserProfile(uid: string, email?: string): Promise<User 
           data.subDistrict as string,
         )
       : "";
-  const resolvedSchoolId =
-    computedGeoSchoolId ||
-    (data.schoolId as string) ||
-    buildSchoolId(data.schoolName as string) ||
-    undefined;
+  const isDevAccount = data.role === "dev";
+
+  // Ensure Developer (dev) accounts never belong to any school
+  if (isDevAccount && (data.schoolId || data.schoolName)) {
+    setDoc(
+      doc(database, "users", snap.id),
+      {
+        schoolId: null,
+        schoolName: "",
+        affiliation: "",
+        secArea: "",
+        province: "",
+        district: "",
+        subDistrict: "",
+        gradeLevel: null,
+        advisorRoom: null,
+      },
+      { merge: true },
+    ).catch(() => {});
+  }
+
+  const resolvedSchoolId = isDevAccount
+    ? undefined
+    : computedGeoSchoolId ||
+      (data.schoolId as string) ||
+      buildSchoolId(data.schoolName as string) ||
+      undefined;
 
   // Auto-backfill canonical geo-based schoolId onto existing staff profiles in Firestore
   if (
@@ -576,18 +598,18 @@ export async function getUserProfile(uid: string, email?: string): Promise<User 
     normalizedFullName: data.normalizedFullName,
     role: data.role,
     studentId: data.studentId,
-    gradeLevel: data.gradeLevel || null,
-    advisorRoom: data.advisorRoom || data.gradeLevel || null,
+    gradeLevel: isDevAccount ? null : data.gradeLevel || null,
+    advisorRoom: isDevAccount ? null : data.advisorRoom || data.gradeLevel || null,
     schoolId: resolvedSchoolId,
-    schoolName: data.schoolName || "",
-    affiliation: data.affiliation || "",
-    secArea: data.secArea || "",
-    address: data.address || "",
-    moo: data.moo || "",
-    postalCode: data.postalCode || "",
-    province: data.province || "",
-    district: data.district || "",
-    subDistrict: data.subDistrict || "",
+    schoolName: isDevAccount ? "" : data.schoolName || "",
+    affiliation: isDevAccount ? "" : data.affiliation || "",
+    secArea: isDevAccount ? "" : data.secArea || "",
+    address: isDevAccount ? "" : data.address || "",
+    moo: isDevAccount ? "" : data.moo || "",
+    postalCode: isDevAccount ? "" : data.postalCode || "",
+    province: isDevAccount ? "" : data.province || "",
+    district: isDevAccount ? "" : data.district || "",
+    subDistrict: isDevAccount ? "" : data.subDistrict || "",
     phoneNumber: data.phoneNumber || "",
     lineId: data.lineId || "",
     advisorLineChannelAccessToken: data.advisorLineChannelAccessToken || "",
@@ -2562,6 +2584,8 @@ export async function getAllUsers(schoolId?: string): Promise<User[]> {
         updatedAt: tsToISO(data.updatedAt),
       };
     })
+    // Never expose Developer (dev) accounts inside a school's user list
+    .filter((u) => (!schoolId ? true : u.role !== "dev"))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 

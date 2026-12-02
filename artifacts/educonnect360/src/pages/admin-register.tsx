@@ -8,6 +8,7 @@ import {
   sortThaiGrades,
   getDefaultGradesForAffiliation,
   buildDefaultRoomsByGrade,
+  checkAdminWhitelist,
 } from "@/lib/firestore";
 import type { User as FirebaseUser } from "firebase/auth";
 
@@ -34,6 +35,7 @@ export default function AdminRegister() {
   // Admin Account & Security Key state
   const [selectedGoogleUser, setSelectedGoogleUser] = useState<FirebaseUser | null>(null);
   const [selectingGoogle, setSelectingGoogle] = useState(false);
+  const [isWhitelistedAdmin, setIsWhitelistedAdmin] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [securityKey, setSecurityKey] = useState("");
   const [password, setPassword] = useState("");
@@ -104,9 +106,15 @@ export default function AdminRegister() {
       if (!displayName.trim() && user.displayName) {
         setDisplayName(user.displayName);
       }
+      const approved = user.email
+        ? await checkAdminWhitelist(user.email).catch(() => false)
+        : false;
+      setIsWhitelistedAdmin(approved);
       toast({
-        title: "เชื่อมต่อบัญชี Google แล้ว",
-        description: `อีเมล: ${user.email}`,
+        title: approved ? "อีเมลนี้ได้รับสิทธิ์ Admin Whitelist แล้ว" : "เชื่อมต่อบัญชี Google แล้ว",
+        description: approved
+          ? `อีเมล: ${user.email} — ไม่ต้องกรอกรหัส Admin Security Key`
+          : `อีเมล: ${user.email}`,
       });
     } catch (err: any) {
       if (
@@ -165,7 +173,7 @@ export default function AdminRegister() {
       return;
     }
 
-    if (!securityKey.trim()) {
+    if (!isWhitelistedAdmin && !securityKey.trim()) {
       toast({
         variant: "destructive",
         title: "กรุณากรอกรหัสความปลอดภัยผู้ดูแลระบบ",
@@ -635,27 +643,37 @@ export default function AdminRegister() {
               </div>
             </div>
 
-            {/* รหัสความปลอดภัยผู้ดูแลระบบ (Admin Security Key) */}
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1.5 flex items-center justify-between">
-                <span>รหัสความปลอดภัยผู้ดูแลระบบ (Admin Security Key)</span>
-                <span className="text-[11px] font-normal text-muted-foreground">ระบบความปลอดภัยสถานศึกษา</span>
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  required
-                  value={securityKey}
-                  onChange={(e) => setSecurityKey(e.target.value.replace(/\s+/g, ""))}
-                  placeholder="กรุณาเอารหัสที่ได้จาก Admin มากรอกตรงนี้"
-                  className="w-full px-4 py-2.5 rounded-xl bg-primary/5 border border-primary/30 focus:outline-none focus:ring-2 focus:ring-primary text-foreground font-mono uppercase tracking-wider placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-muted-foreground/60 text-sm"
-                />
-                <i className="fa-solid fa-key absolute right-3.5 top-3 text-muted-foreground/60 text-xs" />
+            {/* รหัสความปลอดภัยผู้ดูแลระบบ (ซ่อนอัตโนมัติหากอยู่ใน Admin Whitelist) */}
+            {isWhitelistedAdmin ? (
+              <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2.5">
+                <i className="fa-solid fa-shield-check text-emerald-600 text-base shrink-0" />
+                <div>
+                  <p className="font-bold">อีเมลนี้ได้รับอนุมัติสิทธิ์ Admin Whitelist แล้ว</p>
+                  <p className="text-[11px] opacity-90">ไม่ต้องกรอกรหัส ADM- สามารถกรอกข้อมูลให้ครบและลงทะเบียนได้เลย</p>
+                </div>
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">
-                กรุณาเอารหัสที่ได้จาก Admin มากรอกตรงนี้ (รหัสความปลอดภัยเฉพาะผู้ดูแลระบบสถานศึกษา)
-              </p>
-            </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1.5 flex items-center justify-between">
+                  <span>รหัสความปลอดภัยผู้ดูแลระบบ (Admin Security Key)</span>
+                  <span className="text-[11px] font-normal text-muted-foreground">ระบบความปลอดภัยสถานศึกษา</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    value={securityKey}
+                    onChange={(e) => setSecurityKey(e.target.value.replace(/\s+/g, ""))}
+                    placeholder="กรุณาเอารหัสที่ได้จาก Developer มากรอกตรงนี้"
+                    className="w-full px-4 py-2.5 rounded-xl bg-primary/5 border border-primary/30 focus:outline-none focus:ring-2 focus:ring-primary text-foreground font-mono uppercase tracking-wider placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-muted-foreground/60 text-sm"
+                  />
+                  <i className="fa-solid fa-key absolute right-3.5 top-3 text-muted-foreground/60 text-xs" />
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  กรุณาเอารหัส ADM- ที่ได้จาก Developer มากรอกตรงนี้ (หรือใช้อีเมลที่ได้รับ Whitelist)
+                </p>
+              </div>
+            )}
 
             {/* กำหนดรหัสผ่านเข้าใช้งานเว็บ */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">

@@ -21,7 +21,7 @@ export default function Home() {
     {
       title: "สำหรับครูและบุคลากร",
       desc: "จัดการห้องเรียน เช็คชื่อรายคาบ ตรวจการบ้าน สมุดคะแนน และผู้ช่วย AI ประจำฝ่ายบริหารงาน",
-      href: firebaseUser && (profile?.role === "teacher" || isAdminOrDev) ? "/teacher" : "/login?role=teacher",
+      href: firebaseUser && (profile?.role === "teacher" || profile?.role === "admin") ? "/teacher" : "/login?role=teacher",
       icon: "fa-chalkboard-user",
       actionLabel: "เข้าใช้งานระบบครู",
     },

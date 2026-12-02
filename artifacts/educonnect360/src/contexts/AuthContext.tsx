@@ -517,12 +517,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function login(email: string, password: string) {
     if (!auth) throw new Error("Firebase Auth is not configured.");
-    const credential = await signInWithEmailAndPassword(auth, email, password);
+    const WHITELIST_REGISTER_MSG =
+      "อีเมลของท่านอยู่ในรายชื่อที่ได้รับสิทธิ์เข้าใช้งาน (Whitelist) แล้ว ทั้งนี้ ขอให้ท่านดำเนินการลงทะเบียนสมัครสมาชิกก่อนเข้าใช้งาน โดยระบุที่อยู่อีเมลเดียวกับที่ได้รับแจ้งเตือนฉบับนี้";
+
+    let credential;
+    try {
+      credential = await signInWithEmailAndPassword(auth, email, password);
+    } catch (err) {
+      const isWhitelisted = email
+        ? await checkAdminWhitelist(email).catch(() => false)
+        : false;
+      if (isWhitelisted) {
+        throw new Error(WHITELIST_REGISTER_MSG);
+      }
+      throw err;
+    }
     const userProfile = await getUserProfile(credential.user.uid, credential.user.email || email);
     if (!userProfile) {
+      const resolvedEmail = credential.user.email || email;
+      const isWhitelisted = resolvedEmail
+        ? await checkAdminWhitelist(resolvedEmail).catch(() => false)
+        : false;
       await signOut(auth);
       setFirebaseUser(null);
       setProfile(null);
+      if (isWhitelisted) {
+        throw new Error(WHITELIST_REGISTER_MSG);
+      }
       throw new Error("ยังไม่พบบัญชีผู้ใช้งานในระบบ กรุณาลงทะเบียนก่อนเข้าสู่ระบบ (กด 'สมัครสมาชิก' ด้านล่าง)");
     }
     setFirebaseUser(credential.user);
@@ -553,10 +574,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Strict Check: User MUST register first with invite code or admin key
     const userProfile = await getUserProfile(user.uid);
     if (!userProfile) {
+      const isWhitelisted = user.email
+        ? await checkAdminWhitelist(user.email).catch(() => false)
+        : false;
       // Sign out immediately so Firebase Auth does not maintain a session for an unregistered user
       await signOut(auth);
       setFirebaseUser(null);
       setProfile(null);
+      if (isWhitelisted) {
+        throw new Error(
+          "อีเมลของท่านอยู่ในรายชื่อที่ได้รับสิทธิ์เข้าใช้งาน (Whitelist) แล้ว ทั้งนี้ ขอให้ท่านดำเนินการลงทะเบียนสมัครสมาชิกก่อนเข้าใช้งาน โดยระบุที่อยู่อีเมลเดียวกับที่ได้รับแจ้งเตือนฉบับนี้",
+        );
+      }
       throw new Error("ยังไม่พบบัญชีผู้ใช้งานในระบบ กรุณาสมัครสมาชิก / ลงทะเบียนก่อนเข้าสู่ระบบ (กด 'สมัครสมาชิก' ด้านล่าง)");
     }
 

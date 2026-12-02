@@ -473,7 +473,7 @@ function SchoolAdminDashboard() {
         getAllUsers(profile?.schoolId),
         getAllParentViewTokens(profile?.schoolId),
       ]);
-      setUsers(userList);
+      setUsers(userList.filter((u) => u.role !== "dev"));
       setParentTokens(tokenList);
     } catch (err) {
       toast({

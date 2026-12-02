@@ -27,8 +27,11 @@ export function ProtectedRoute({
     return <Redirect to="/login" />;
   }
 
-  // Dev (Superadmin) has full access across all portals
+  // Developer (dev) is outside all schools and only accesses the Dev Dashboard (/admin)
   if (profile.role === "dev") {
+    if (role !== "admin") {
+      return <Redirect to="/admin" />;
+    }
     return <>{children}</>;
   }
 

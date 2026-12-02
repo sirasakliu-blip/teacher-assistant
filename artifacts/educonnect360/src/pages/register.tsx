@@ -3,13 +3,14 @@ import { Link, useLocation } from "wouter";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { lookupThaiPostalCode, SPM_AREAS } from "@/lib/thai-geo";
-import { getTeacherInvite } from "@/lib/firestore";
+import { checkAdminWhitelist, getTeacherInvite } from "@/lib/firestore";
 import type { User as FirebaseUser } from "firebase/auth";
 
 export default function Register() {
   const {
     registerTeacherWithEmail,
     registerTeacherWithGoogle,
+    registerAdminWithGoogle,
     selectGoogleAccount,
     firebaseUser,
     profile,
@@ -36,6 +37,7 @@ export default function Register() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [selectedGoogleUser, setSelectedGoogleUser] = useState<FirebaseUser | null>(null);
   const [selectingGoogle, setSelectingGoogle] = useState(false);
+  const [isWhitelistedAdmin, setIsWhitelistedAdmin] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [inviteCode, setInviteCode] = useState(() => {
     if (typeof window !== "undefined") {
@@ -151,10 +153,21 @@ export default function Register() {
       if (!displayName.trim() && user.displayName) {
         setDisplayName(user.displayName);
       }
-      toast({
-        title: "เชื่อมต่อบัญชี Google แล้ว",
-        description: `อีเมล: ${user.email} (กรุณากำหนดรหัสผ่านด้านล่างเพื่อใช้ล็อกอินด้วยอีเมล)`,
-      });
+      const approved = user.email
+        ? await checkAdminWhitelist(user.email).catch(() => false)
+        : false;
+      setIsWhitelistedAdmin(approved);
+      if (approved) {
+        toast({
+          title: "อีเมลนี้ได้รับสิทธิ์ Admin Whitelist แล้ว",
+          description: `${user.email} — ไม่ต้องกรอกรหัสลงทะเบียนบุคลากร กรอกข้อมูลให้ครบแล้วกดยืนยันการลงทะเบียนได้เลย`,
+        });
+      } else {
+        toast({
+          title: "เชื่อมต่อบัญชี Google แล้ว",
+          description: `อีเมล: ${user.email} (กรุณากำหนดรหัสผ่านด้านล่างเพื่อใช้ล็อกอินด้วยอีเมล)`,
+        });
+      }
     } catch (err: any) {
       if (
         err?.code === "auth/popup-closed-by-user" ||
@@ -230,7 +243,7 @@ export default function Register() {
       return;
     }
 
-    if (!inviteCode.trim()) {
+    if (!isWhitelistedAdmin && !inviteCode.trim()) {
       toast({
         variant: "destructive",
         title: "กรุณากรอกรหัสลงทะเบียนบุคลากร",
@@ -261,6 +274,22 @@ export default function Register() {
         district: district.trim() || undefined,
         subDistrict: subDistrict.trim() || undefined,
       };
+
+      if (isWhitelistedAdmin) {
+        await registerAdminWithGoogle(
+          selectedGoogleUser,
+          displayName.trim(),
+          "",
+          schoolInfo,
+          password,
+        );
+        toast({
+          title: "ลงทะเบียนผู้ดูแลระบบ (Admin) สำเร็จ",
+          description: `ยินดีต้อนรับ ${displayName} เข้าสู่แผงควบคุม EduConnect360`,
+        });
+        setLocation("/admin");
+        return;
+      }
 
       await registerTeacherWithGoogle(
         selectedGoogleUser,
@@ -669,27 +698,37 @@ export default function Register() {
                 </div>
               </div>
 
-              {/* รหัสลงทะเบียนบุคลากร */}
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1.5 flex items-center justify-between">
-                  <span>รหัสลงทะเบียนบุคลากร</span>
-                  <span className="text-[11px] font-normal text-muted-foreground">ใช้ได้ 1 ครั้ง</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    required
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value.toUpperCase().replace(/\s+/g, ""))}
-                    placeholder="กรุณาเอารหัสที่ได้จาก Admin มากรอกตรงนี้"
-                    className="w-full px-4 py-2.5 rounded-xl bg-primary/5 border border-primary/30 focus:outline-none focus:ring-2 focus:ring-primary text-foreground font-mono uppercase tracking-wider placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-muted-foreground/60 text-sm"
-                  />
-                  <i className="fa-solid fa-key absolute right-3.5 top-3 text-muted-foreground/60 text-xs" />
+              {/* รหัสลงทะเบียนบุคลากร (ซ่อนอัตโนมัติหากอีเมลอยู่ใน Admin Whitelist) */}
+              {isWhitelistedAdmin ? (
+                <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2.5">
+                  <i className="fa-solid fa-shield-check text-emerald-600 text-base shrink-0" />
+                  <div>
+                    <p className="font-bold">อีเมลนี้ได้รับอนุมัติสิทธิ์ Admin Whitelist แล้ว</p>
+                    <p className="text-[11px] opacity-90">ไม่ต้องกรอกรหัสลงทะเบียนบุคลากร สามารถกดปุ่มยืนยันการลงทะเบียนด้านล่างได้ทันที</p>
+                  </div>
                 </div>
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  กรุณาเอารหัสที่ได้จาก Admin มากรอกตรงนี้ (ขอรับได้จากผู้ดูแลระบบสถานศึกษา)
-                </p>
-              </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-foreground mb-1.5 flex items-center justify-between">
+                    <span>รหัสลงทะเบียนบุคลากร</span>
+                    <span className="text-[11px] font-normal text-muted-foreground">ใช้ได้ 1 ครั้ง</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      required
+                      value={inviteCode}
+                      onChange={(e) => setInviteCode(e.target.value.toUpperCase().replace(/\s+/g, ""))}
+                      placeholder="กรุณาเอารหัสที่ได้จาก Admin มากรอกตรงนี้"
+                      className="w-full px-4 py-2.5 rounded-xl bg-primary/5 border border-primary/30 focus:outline-none focus:ring-2 focus:ring-primary text-foreground font-mono uppercase tracking-wider placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-muted-foreground/60 text-sm"
+                    />
+                    <i className="fa-solid fa-key absolute right-3.5 top-3 text-muted-foreground/60 text-xs" />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    กรุณาเอารหัสที่ได้จาก Admin มากรอกตรงนี้ (ขอรับได้จากผู้ดูแลระบบสถานศึกษา)
+                  </p>
+                </div>
+              )}
             </div>
 
             <button
