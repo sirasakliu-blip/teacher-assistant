@@ -2638,6 +2638,77 @@ export async function deleteUserFromSystem(uid: string): Promise<void> {
     // ignore
   }
 
+  // 3b. Cascade cleanup for Student or Teacher records so no orphaned data remains in Firestore
+  const userRole = String(userData?.role || "");
+  const studentCode = String(userData?.studentId || "").trim();
+
+  const deleteMatchingDocs = async (colName: string, fieldName: string, value: string) => {
+    if (!value) return;
+    try {
+      const snap = await withTimeout(
+        getDocs(query(collection(database, colName), where(fieldName, "==", value))),
+        4000,
+      );
+      for (const d of snap.docs) {
+        await deleteDoc(d.ref).catch(() => deleteDocViaRest(colName, d.id));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  if (userRole === "student") {
+    await Promise.all([
+      deleteDoc(doc(database, "students", uid)).catch(() => {}),
+      deleteMatchingDocs("students", "uid", uid),
+      deleteMatchingDocs("attendance", "studentId", uid),
+      studentCode ? deleteMatchingDocs("attendance", "studentId", studentCode) : Promise.resolve(),
+      deleteMatchingDocs("submissions", "studentId", uid),
+      deleteMatchingDocs("student_grades", "studentId", uid),
+      deleteMatchingDocs("leave_requests", "studentId", uid),
+      deleteMatchingDocs("parent_line_links", "studentUid", uid),
+    ]);
+
+    // Remove student from classes.studentIds
+    try {
+      const classSnap = await withTimeout(
+        getDocs(query(collection(database, "classes"), where("studentIds", "array-contains", uid))),
+        4000,
+      );
+      for (const cDoc of classSnap.docs) {
+        const prevIds: string[] = Array.isArray(cDoc.data()?.studentIds) ? cDoc.data().studentIds : [];
+        await updateDoc(cDoc.ref, {
+          studentIds: prevIds.filter((id) => id !== uid && (!studentCode || id !== studentCode)),
+        }).catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  } else if (userRole === "teacher") {
+    await Promise.all([
+      deleteDoc(doc(database, "teachers", uid)).catch(() => {}),
+      deleteMatchingDocs("teachers", "uid", uid),
+      deleteMatchingDocs("teacher_schedules", "teacherId", uid),
+      deleteMatchingDocs("homeroom_substitutes", "substituteTeacherId", uid),
+    ]);
+
+    // Unassign teacher from any classes they owned
+    try {
+      const classSnap = await withTimeout(
+        getDocs(query(collection(database, "classes"), where("teacherId", "==", uid))),
+        4000,
+      );
+      for (const cDoc of classSnap.docs) {
+        await updateDoc(cDoc.ref, {
+          teacherId: "unassigned",
+          teacherName: "ยังไม่กำหนดครูผู้สอน",
+        }).catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   // 4. Delete user document from users collection
   // Try client SDK deleteDoc with a 4-second timeout; if it hangs or errors, fall back to direct REST API delete!
   let deleted = false;
