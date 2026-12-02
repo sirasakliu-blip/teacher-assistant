@@ -183,5 +183,13 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isTeacher();
     }
+
+    // 15. คอลเลกชันเก่าที่ไม่ได้ใช้แล้ว (อนุญาตเฉพาะ Dev อ่าน/ลบล้างข้อมูลขยะ)
+    match /admin_logs/{docId} {
+      allow read, write: if isDev();
+    }
+    match /line_logs/{docId} {
+      allow read, write: if isDev();
+    }
   }
 }

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { collection, getDocs, writeBatch } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { useThemeToggle } from "@/components/teacher-nav";
@@ -14,6 +16,40 @@ import {
   subscribeAdminInvites,
   updateUserRole,
 } from "@/lib/firestore";
+
+const FIRESTORE_COLLECTIONS_META: Array<{
+  id: string;
+  label: string;
+  category: "junk" | "school_data";
+}> = [
+  { id: "admin_logs", label: "admin_logs (Log เก่าที่เลิกใช้แล้ว)", category: "junk" },
+  { id: "line_logs", label: "line_logs (Log LINE เก่าที่เลิกใช้แล้ว)", category: "junk" },
+  { id: "parent_bindings", label: "parent_bindings (ผูกผู้ปกครองแบบเก่า)", category: "junk" },
+  { id: "student_summaries", label: "student_summaries (สรุปนักเรียนเก่า)", category: "junk" },
+  { id: "assignments", label: "assignments (การบ้าน)", category: "school_data" },
+  { id: "submissions", label: "submissions (งานที่นักเรียนส่ง)", category: "school_data" },
+  { id: "attendance", label: "attendance (บันทึกเช็กชื่อ)", category: "school_data" },
+  { id: "sessions", label: "sessions (เซสชัน QR เช็กชื่อ)", category: "school_data" },
+  { id: "classes", label: "classes (ห้องเรียน)", category: "school_data" },
+  { id: "schedules", label: "schedules (ตารางเรียน)", category: "school_data" },
+  { id: "teacher_schedules", label: "teacher_schedules (ตารางสอนครู)", category: "school_data" },
+  { id: "announcements", label: "announcements (ประกาศ)", category: "school_data" },
+  { id: "leave_requests", label: "leave_requests (ใบลาเรียน)", category: "school_data" },
+  { id: "teacher_invites", label: "teacher_invites (รหัสลงทะเบียนครู)", category: "school_data" },
+  { id: "admin_invites", label: "admin_invites (โค้ดสมัคร Admin)", category: "school_data" },
+  { id: "students", label: "students (รายชื่อนักเรียนแยก)", category: "school_data" },
+  { id: "teachers", label: "teachers (ข้อมูลติดต่อครูแยก)", category: "school_data" },
+  { id: "parent_view_tokens", label: "parent_view_tokens (ลิงก์ผู้ปกครอง)", category: "school_data" },
+  { id: "parent_line_links", label: "parent_line_links (LINE ผู้ปกครอง)", category: "school_data" },
+  { id: "line_groups", label: "line_groups (กลุ่ม LINE ประจำชั้น)", category: "school_data" },
+  { id: "school_grade_locks", label: "school_grade_locks (ล็อกเกรด)", category: "school_data" },
+  { id: "course_grade_configs", label: "course_grade_configs (สัดส่วนคะแนน)", category: "school_data" },
+  { id: "student_grades", label: "student_grades (ผลการเรียน)", category: "school_data" },
+  { id: "homeroom_substitutes", label: "homeroom_substitutes (ครูเช็กชื่อแทน)", category: "school_data" },
+  { id: "substitute_checkin_logs", label: "substitute_checkin_logs (สถิติเช็กชื่อแทน)", category: "school_data" },
+  { id: "system_settings", label: "system_settings (ตั้งค่า AI / LangMind)", category: "school_data" },
+  { id: "schools", label: "schools (ข้อมูลโรงเรียน)", category: "school_data" },
+];
 
 export function DevDashboard() {
   const { profile, firebaseUser, logout } = useAuth();
@@ -39,6 +75,15 @@ export function DevDashboard() {
   const [newWhitelistNote, setNewWhitelistNote] = useState("");
   const [addingWhitelist, setAddingWhitelist] = useState(false);
   const [deletingWhitelistEmail, setDeletingWhitelistEmail] = useState<string | null>(null);
+
+  // 4. Firestore Collection Cleanup (Tick & Delete)
+  const [collectionCounts, setCollectionCounts] = useState<Record<string, number | null>>({});
+  const [scanningCollections, setScanningCollections] = useState(false);
+  const [selectedCollections, setSelectedCollections] = useState<Set<string>>(
+    () => new Set(["admin_logs", "line_logs", "parent_bindings", "student_summaries"]),
+  );
+  const [confirmCleanupOpen, setConfirmCleanupOpen] = useState(false);
+  const [deletingCollections, setDeletingCollections] = useState(false);
 
   useEffect(() => {
     const unsub = subscribeAdminInvites((list) => {
@@ -241,6 +286,84 @@ export function DevDashboard() {
 
   const unusedInvitesCount = adminInvites.filter((i) => !i.isUsed).length;
   const totalSchoolAdmins = adminAccounts.filter((u) => u.role === "admin").length;
+
+  async function handleScanCollections() {
+    if (!db) return;
+    setScanningCollections(true);
+    try {
+      const results = await Promise.all(
+        FIRESTORE_COLLECTIONS_META.map(async (col) => {
+          try {
+            const snap = await getDocs(collection(db!, col.id));
+            return [col.id, snap.size] as const;
+          } catch {
+            return [col.id, null] as const;
+          }
+        }),
+      );
+      setCollectionCounts(Object.fromEntries(results));
+      toast({ title: "ตรวจสอบจำนวนเอกสารใน Firestore สำเร็จ" });
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "ตรวจสอบคอลเลกชันไม่สำเร็จ",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setScanningCollections(false);
+    }
+  }
+
+  function toggleCollectionSelection(id: string) {
+    setSelectedCollections((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function handleBulkDeleteCollections() {
+    if (!db || selectedCollections.size === 0) return;
+    setDeletingCollections(true);
+    let totalDeleted = 0;
+    const failed: string[] = [];
+
+    try {
+      for (const colId of Array.from(selectedCollections)) {
+        try {
+          const snap = await getDocs(collection(db, colId));
+          if (snap.empty) continue;
+          const docs = snap.docs;
+          for (let i = 0; i < docs.length; i += 400) {
+            const batch = writeBatch(db);
+            docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+            await batch.commit();
+            totalDeleted += Math.min(400, docs.length - i);
+          }
+        } catch {
+          failed.push(colId);
+        }
+      }
+
+      if (failed.length > 0) {
+        toast({
+          variant: "destructive",
+          title: `ลบสำเร็จ ${totalDeleted} รายการ (ไม่สำเร็จ ${failed.length} คอลเลกชัน)`,
+          description: `คอลเลกชันที่ไม่สามารถลบได้: ${failed.join(", ")} (กรุณา Publish firestore.rules ล่าสุดก่อน)`,
+        });
+      } else {
+        toast({
+          title: "ล้างข้อมูลคอลเลกชันที่เลือกสำเร็จ",
+          description: `ลบเอกสารทั้งหมด ${totalDeleted} รายการเรียบร้อยแล้ว`,
+        });
+      }
+      setConfirmCleanupOpen(false);
+      await handleScanCollections();
+    } finally {
+      setDeletingCollections(false);
+    }
+  }
 
   return (
     <div className="min-h-[100dvh] w-full bg-background pb-16 font-sans">
@@ -614,7 +737,176 @@ export function DevDashboard() {
             </div>
           )}
         </section>
+
+        {/* Section 4: Firestore Collection Cleanup Tool */}
+        <section className="bg-card border border-border rounded-2xl shadow-2xs overflow-hidden">
+          <div className="p-5 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                <i className="fa-solid fa-broom text-rose-600" />
+                ล้างข้อมูลขยะ / คอลเลกชันค้างใน Firebase Firestore
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                ติ๊กเลือกคอลเลกชันที่ต้องการล้างข้อมูลแล้วกดลบทีเดียว (ระบบป้องกันไม่ให้ลบบัญชี <code className="font-mono">users</code> ของ Developer)
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleScanCollections}
+                disabled={scanningCollections}
+                className="h-9 px-3.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                <i className={`fa-solid ${scanningCollections ? "fa-circle-notch fa-spin" : "fa-magnifying-glass"}`} />
+                {scanningCollections ? "กำลังสแกน..." : "ตรวจสอบจำนวนข้อมูล"}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedCollections(
+                    new Set(FIRESTORE_COLLECTIONS_META.filter((c) => c.category === "junk").map((c) => c.id)),
+                  )
+                }
+                className="h-9 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-semibold cursor-pointer"
+              >
+                เลือกเฉพาะขยะเก่า
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedCollections(new Set())}
+                className="h-9 px-3 rounded-xl border border-border bg-background hover:bg-muted text-xs font-medium text-muted-foreground cursor-pointer"
+              >
+                ล้างการเลือก
+              </button>
+            </div>
+          </div>
+
+          <div className="p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {FIRESTORE_COLLECTIONS_META.map((col) => {
+                const checked = selectedCollections.has(col.id);
+                const count = collectionCounts[col.id];
+                return (
+                  <label
+                    key={col.id}
+                    className={`flex items-center justify-between gap-2 p-3 rounded-xl border text-xs cursor-pointer transition ${
+                      checked
+                        ? "border-rose-400 bg-rose-500/10 text-foreground"
+                        : "border-border bg-background hover:bg-muted/40 text-foreground"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleCollectionSelection(col.id)}
+                        className="w-4 h-4 accent-rose-600 rounded cursor-pointer shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{col.label}</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {col.category === "junk" ? "คอลเลกชันเก่า / ขยะ" : "ข้อมูลระบบโรงเรียน"}
+                        </div>
+                      </div>
+                    </div>
+                    {count !== undefined && (
+                      <span
+                        className={`px-2 py-0.5 rounded-md font-mono text-[11px] font-bold shrink-0 ${
+                          count === null
+                            ? "bg-muted text-muted-foreground"
+                            : count > 0
+                            ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                            : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {count === null ? "?" : `${count} รายการ`}
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-2 border-t border-border">
+              <span className="text-xs text-muted-foreground">
+                เลือกไว้ <strong className="text-foreground">{selectedCollections.size}</strong> คอลเลกชัน
+              </span>
+              <button
+                type="button"
+                disabled={selectedCollections.size === 0 || deletingCollections}
+                onClick={() => setConfirmCleanupOpen(true)}
+                className="h-10 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold shadow-sm disabled:opacity-40 cursor-pointer inline-flex items-center gap-2"
+              >
+                <i className="fa-solid fa-trash-can" />
+                ลบข้อมูลในคอลเลกชันที่เลือก ({selectedCollections.size})
+              </button>
+            </div>
+          </div>
+        </section>
       </main>
+
+      {/* Confirmation Modal */}
+      {confirmCleanupOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+          onClick={() => !deletingCollections && setConfirmCleanupOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-card border border-border p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 text-rose-600">
+              <div className="w-10 h-10 rounded-full bg-rose-500/15 flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-triangle-exclamation text-lg" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-foreground">ยืนยันการลบข้อมูลใน Firestore?</h3>
+                <p className="text-xs text-muted-foreground">
+                  ข้อมูลที่ลบแล้วไม่สามารถกู้คืนได้ ({selectedCollections.size} คอลเลกชัน)
+                </p>
+              </div>
+            </div>
+
+            <div className="max-h-40 overflow-y-auto rounded-xl bg-muted/50 border border-border p-3 text-xs font-mono space-y-1">
+              {Array.from(selectedCollections).map((id) => (
+                <div key={id} className="flex items-center justify-between">
+                  <span>• {id}</span>
+                  {collectionCounts[id] !== undefined && collectionCounts[id] !== null && (
+                    <span className="text-rose-600 font-bold">{collectionCounts[id]} รายการ</span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deletingCollections}
+                onClick={() => setConfirmCleanupOpen(false)}
+                className="h-9 px-4 rounded-xl border border-border bg-background hover:bg-muted text-xs font-semibold cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={deletingCollections}
+                onClick={handleBulkDeleteCollections}
+                className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {deletingCollections ? (
+                  <>
+                    <i className="fa-solid fa-circle-notch fa-spin" /> กำลังลบ...
+                  </>
+                ) : (
+                  <>
+                    <i className="fa-solid fa-trash-can" /> ยืนยันลบทั้งหมด
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
