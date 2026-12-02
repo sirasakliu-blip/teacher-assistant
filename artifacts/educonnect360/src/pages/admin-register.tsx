@@ -103,11 +103,12 @@ export default function AdminRegister() {
     try {
       const user = await selectGoogleAccount();
       setSelectedGoogleUser(user);
+      const googleEmail = (user.email || user.providerData?.[0]?.email || "").trim();
       if (!displayName.trim() && user.displayName) {
         setDisplayName(user.displayName);
       }
-      const approved = user.email
-        ? await checkAdminWhitelist(user.email).catch(() => false)
+      const approved = googleEmail
+        ? await checkAdminWhitelist(googleEmail).catch(() => false)
         : false;
       setIsWhitelistedAdmin(approved);
       toast({

@@ -574,8 +574,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Strict Check: User MUST register first with invite code or admin key
     const userProfile = await getUserProfile(user.uid);
     if (!userProfile) {
-      const isWhitelisted = user.email
-        ? await checkAdminWhitelist(user.email).catch(() => false)
+      const candidateEmail = (user.email || user.providerData?.[0]?.email || "").trim().toLowerCase();
+      const isWhitelisted = candidateEmail
+        ? await checkAdminWhitelist(candidateEmail).catch(() => false)
         : false;
       // Sign out immediately so Firebase Auth does not maintain a session for an unregistered user
       await signOut(auth);

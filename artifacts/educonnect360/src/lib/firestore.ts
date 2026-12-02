@@ -2485,9 +2485,15 @@ export async function toggleParentTokenStatus(token: string, isActive: boolean):
 export async function checkAdminWhitelist(email: string): Promise<boolean> {
   const database = requireDb();
   const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) return false;
   const snap = await getDoc(doc(database, "admin_whitelist", cleanEmail));
-  if (!snap.exists()) return false;
-  return snap.data()?.isApproved === true;
+  if (snap.exists()) {
+    return snap.data()?.isApproved !== false;
+  }
+  const byField = await getDocs(
+    query(collection(database, "admin_whitelist"), where("email", "==", cleanEmail)),
+  );
+  return byField.docs.some((d) => d.data()?.isApproved !== false);
 }
 
 export async function addAdminToWhitelist(
