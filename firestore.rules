@@ -56,7 +56,7 @@ service cloud.firestore {
       allow read: if true;
       allow create: if (isUser(userId) || isAdmin()) && (request.resource.data.role != 'dev' || isDev());
       allow update: if (isUser(userId) || isAdmin() || isTeacher()) && (request.resource.data.role != 'dev' || isDev());
-      allow delete: if isAdmin();
+      allow delete: if isDev() || (isAdmin() && request.auth.uid != userId);
     }
 
     // 2. รหัสลงทะเบียนครูและแอดมิน (Teacher & Admin Invites)

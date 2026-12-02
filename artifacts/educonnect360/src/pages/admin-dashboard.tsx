@@ -2270,7 +2270,14 @@ function SchoolAdminDashboard() {
                                     <i className="fa-solid fa-pen-to-square" /> แก้ไขที่ปรึกษา
                                   </button>
                                 )}
-                                {(!isDevRow || (isDev && !isSelfRow)) && (
+                                {isSelfRow ? (
+                                  <span
+                                    className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-medium inline-flex items-center gap-1"
+                                    title="ล็อกป้องกันแอดมินเผลอลบบัญชีตัวเอง"
+                                  >
+                                    <i className="fa-solid fa-lock text-[10px]" /> บัญชีของคุณ
+                                  </span>
+                                ) : (!isDevRow && (!isAdmin || isDev)) ? (
                                   <button
                                     onClick={() => handleDeleteUser(u.id, u.fullName || u.displayName || u.email)}
                                     disabled={deletingUserId === u.id}
@@ -2286,7 +2293,7 @@ function SchoolAdminDashboard() {
                                       </>
                                     )}
                                   </button>
-                                )}
+                                ) : null}
                               </div>
                             </td>
                           </tr>
