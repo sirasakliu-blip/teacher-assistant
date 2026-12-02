@@ -21,7 +21,9 @@ const FIRESTORE_COLLECTIONS_META: Array<{
   id: string;
   label: string;
   category: "junk" | "school_data";
+  inspectOnly?: boolean;
 }> = [
+  { id: "users", label: "users (บัญชีผู้ใช้ทั้งหมดในระบบ)", category: "school_data", inspectOnly: true },
   { id: "admin_logs", label: "admin_logs (Log เก่าที่เลิกใช้แล้ว)", category: "junk" },
   { id: "line_logs", label: "line_logs (Log LINE เก่าที่เลิกใช้แล้ว)", category: "junk" },
   { id: "parent_bindings", label: "parent_bindings (ผูกผู้ปกครองแบบเก่า)", category: "junk" },
@@ -88,6 +90,8 @@ export function DevDashboard() {
   const [inspectDocs, setInspectDocs] = useState<Array<{ id: string; data: Record<string, unknown> }>>([]);
   const [loadingInspect, setLoadingInspect] = useState(false);
   const [deletingSingleDocId, setDeletingSingleDocId] = useState<string | null>(null);
+  const [selectedInspectDocIds, setSelectedInspectDocIds] = useState<Set<string>>(() => new Set());
+  const [deletingSelectedDocs, setDeletingSelectedDocs] = useState(false);
 
   useEffect(() => {
     const unsub = subscribeAdminInvites((list) => {
@@ -369,11 +373,18 @@ export function DevDashboard() {
     }
   }
 
+  function isProtectedInspectDoc(colId: string, item: { id: string; data: Record<string, unknown> }): boolean {
+    if (colId !== "users") return false;
+    const myUid = profile?.id || profile?.uid || "";
+    return item.id === myUid || item.data.role === "dev";
+  }
+
   async function handleInspectCollection(col: { id: string; label: string }) {
     if (!db) return;
     setInspectingCollection(col);
     setLoadingInspect(true);
     setInspectDocs([]);
+    setSelectedInspectDocIds(new Set());
     try {
       const snap = await getDocs(collection(db, col.id));
       const docs = snap.docs.slice(0, 100).map((d) => ({
@@ -390,6 +401,56 @@ export function DevDashboard() {
       });
     } finally {
       setLoadingInspect(false);
+    }
+  }
+
+  function toggleInspectDocSelection(docId: string) {
+    setSelectedInspectDocIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(docId)) next.delete(docId);
+      else next.add(docId);
+      return next;
+    });
+  }
+
+  async function handleDeleteSelectedInspectDocs() {
+    if (!db || !inspectingCollection || selectedInspectDocIds.size === 0) return;
+    setDeletingSelectedDocs(true);
+    try {
+      const colId = inspectingCollection.id;
+      const targetIds = Array.from(selectedInspectDocIds).filter((id) => {
+        const found = inspectDocs.find((d) => d.id === id);
+        return found ? !isProtectedInspectDoc(colId, found) : true;
+      });
+      for (let i = 0; i < targetIds.length; i += 400) {
+        const batch = writeBatch(db);
+        targetIds.slice(i, i + 400).forEach((id) => {
+          batch.delete(doc(db!, colId, id));
+        });
+        await batch.commit();
+      }
+      const deletedSet = new Set(targetIds);
+      setInspectDocs((prev) => prev.filter((d) => !deletedSet.has(d.id)));
+      setSelectedInspectDocIds(new Set());
+      setCollectionCounts((prev) => ({
+        ...prev,
+        [colId]:
+          typeof prev[colId] === "number"
+            ? Math.max(0, (prev[colId] as number) - targetIds.length)
+            : prev[colId],
+      }));
+      toast({
+        title: "ลบรายการที่เลือกสำเร็จ",
+        description: `ลบ ${targetIds.length} รายการออกจาก ${colId} แล้ว`,
+      });
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "ลบรายการที่เลือกไม่สำเร็จ",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setDeletingSelectedDocs(false);
     }
   }
 
@@ -852,18 +913,24 @@ export function DevDashboard() {
                         : "border-border bg-background hover:bg-muted/40 text-foreground"
                     }`}
                   >
-                    <label className="flex items-start justify-between gap-2 cursor-pointer">
+                    <label className={`flex items-start justify-between gap-2 ${col.inspectOnly ? "cursor-default" : "cursor-pointer"}`}>
                       <div className="flex items-start gap-2.5 min-w-0">
                         <input
                           type="checkbox"
+                          disabled={col.inspectOnly}
                           checked={checked}
-                          onChange={() => toggleCollectionSelection(col.id)}
-                          className="w-4 h-4 mt-0.5 accent-rose-600 rounded cursor-pointer shrink-0"
+                          onChange={() => !col.inspectOnly && toggleCollectionSelection(col.id)}
+                          title={col.inspectOnly ? "ป้องกันลบล้างทั้งคอลเลกชัน — กด 'ดูข้อมูลข้างใน' เพื่อติ๊กลบรายคน" : undefined}
+                          className="w-4 h-4 mt-0.5 accent-rose-600 rounded cursor-pointer shrink-0 disabled:opacity-40"
                         />
                         <div className="min-w-0">
                           <div className="font-semibold break-words">{col.label}</div>
                           <div className="text-[10px] text-muted-foreground">
-                            {col.category === "junk" ? "คอลเลกชันเก่า / ขยะ" : "ข้อมูลระบบโรงเรียน"}
+                            {col.inspectOnly
+                              ? "ดูข้อมูลข้างในเพื่อติ๊กลบรายคน (ป้องกันลบ Dev)"
+                              : col.category === "junk"
+                              ? "คอลเลกชันเก่า / ขยะ"
+                              : "ข้อมูลระบบโรงเรียน"}
                           </div>
                         </div>
                       </div>
@@ -930,7 +997,7 @@ export function DevDashboard() {
                   <span>ข้อมูลในคอลเลกชัน: {inspectingCollection.label}</span>
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  แสดงสูงสุด 100 รายการแรก — สามารถตรวจสอบรายละเอียดหรือกดลบรายรายการได้
+                  แสดงสูงสุด 100 รายการแรก — ติ๊กเลือกรายการที่ต้องการแล้วกดลบทีเดียวได้ (ล็อกบัญชี Dev อัตโนมัติ)
                 </p>
               </div>
               <button
@@ -941,6 +1008,47 @@ export function DevDashboard() {
                 <i className="fa-solid fa-xmark" />
               </button>
             </div>
+
+            {!loadingInspect && inspectDocs.length > 0 && (
+              <div className="px-4 sm:px-5 py-2.5 border-b border-border bg-muted/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedInspectDocIds(
+                        new Set(
+                          inspectDocs
+                            .filter((d) => !isProtectedInspectDoc(inspectingCollection.id, d))
+                            .map((d) => d.id),
+                        ),
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted font-semibold cursor-pointer"
+                  >
+                    เลือกทั้งหมด
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedInspectDocIds(new Set())}
+                    className="px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted text-muted-foreground font-medium cursor-pointer"
+                  >
+                    ล้างการเลือก
+                  </button>
+                  <span className="text-muted-foreground">
+                    ติ๊กไว้ <strong className="text-foreground">{selectedInspectDocIds.size}</strong> รายการ
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={selectedInspectDocIds.size === 0 || deletingSelectedDocs}
+                  onClick={handleDeleteSelectedInspectDocs}
+                  className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <i className={`fa-solid ${deletingSelectedDocs ? "fa-circle-notch fa-spin" : "fa-trash-can"}`} />
+                  {deletingSelectedDocs ? "กำลังลบ..." : `ลบรายการที่ติ๊กไว้ (${selectedInspectDocIds.size})`}
+                </button>
+              </div>
+            )}
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
               {loadingInspect ? (
@@ -953,6 +1061,8 @@ export function DevDashboard() {
                 </div>
               ) : (
                 inspectDocs.map((item) => {
+                  const isProtected = isProtectedInspectDoc(inspectingCollection.id, item);
+                  const isDocChecked = selectedInspectDocIds.has(item.id);
                   const summaryTitle = String(
                     item.data.name ||
                       item.data.schoolName ||
@@ -968,25 +1078,52 @@ export function DevDashboard() {
                   return (
                     <div
                       key={item.id}
-                      className="rounded-xl border border-border bg-background p-3.5 space-y-2 text-xs"
+                      className={`rounded-xl border p-3.5 space-y-2 text-xs transition ${
+                        isDocChecked
+                          ? "border-rose-400 bg-rose-500/5"
+                          : "border-border bg-background"
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="font-mono font-bold text-primary">ID: {item.id}</span>
-                          {summaryTitle && (
-                            <p className="font-semibold text-foreground mt-0.5 break-words">
-                              {summaryTitle}
-                            </p>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={deletingSingleDocId === item.id}
-                          onClick={() => handleDeleteSingleDoc(inspectingCollection.id, item.id)}
-                          className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 font-semibold shrink-0 cursor-pointer disabled:opacity-50"
-                        >
-                          {deletingSingleDocId === item.id ? "กำลังลบ..." : "ลบรายการนี้"}
-                        </button>
+                        <label className={`flex items-start gap-2.5 min-w-0 ${isProtected ? "cursor-not-allowed" : "cursor-pointer"}`}>
+                          <input
+                            type="checkbox"
+                            disabled={isProtected}
+                            checked={isDocChecked}
+                            onChange={() => !isProtected && toggleInspectDocSelection(item.id)}
+                            className="w-4 h-4 mt-0.5 accent-rose-600 rounded cursor-pointer shrink-0 disabled:opacity-40"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-bold text-primary">ID: {item.id}</span>
+                              {isProtected && (
+                                <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
+                                  บัญชี Dev (ป้องกันการลบ)
+                                </span>
+                              )}
+                              {typeof item.data.role === "string" && item.data.role !== "dev" && (
+                                <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground text-[10px] font-semibold">
+                                  role: {item.data.role}
+                                </span>
+                              )}
+                            </div>
+                            {summaryTitle && (
+                              <p className="font-semibold text-foreground mt-0.5 break-words">
+                                {summaryTitle}
+                              </p>
+                            )}
+                          </div>
+                        </label>
+                        {!isProtected && (
+                          <button
+                            type="button"
+                            disabled={deletingSingleDocId === item.id || deletingSelectedDocs}
+                            onClick={() => handleDeleteSingleDoc(inspectingCollection.id, item.id)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                          >
+                            {deletingSingleDocId === item.id ? "กำลังลบ..." : "ลบรายการนี้"}
+                          </button>
+                        )}
                       </div>
                       <pre className="p-2.5 rounded-lg bg-muted/60 border border-border/70 text-[11px] font-mono text-muted-foreground overflow-x-auto max-h-36">
                         {JSON.stringify(item.data, null, 2)}
