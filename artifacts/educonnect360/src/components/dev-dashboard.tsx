@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { collection, getDocs, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDocs, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -84,6 +84,10 @@ export function DevDashboard() {
   );
   const [confirmCleanupOpen, setConfirmCleanupOpen] = useState(false);
   const [deletingCollections, setDeletingCollections] = useState(false);
+  const [inspectingCollection, setInspectingCollection] = useState<{ id: string; label: string } | null>(null);
+  const [inspectDocs, setInspectDocs] = useState<Array<{ id: string; data: Record<string, unknown> }>>([]);
+  const [loadingInspect, setLoadingInspect] = useState(false);
+  const [deletingSingleDocId, setDeletingSingleDocId] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = subscribeAdminInvites((list) => {
@@ -362,6 +366,52 @@ export function DevDashboard() {
       await handleScanCollections();
     } finally {
       setDeletingCollections(false);
+    }
+  }
+
+  async function handleInspectCollection(col: { id: string; label: string }) {
+    if (!db) return;
+    setInspectingCollection(col);
+    setLoadingInspect(true);
+    setInspectDocs([]);
+    try {
+      const snap = await getDocs(collection(db, col.id));
+      const docs = snap.docs.slice(0, 100).map((d) => ({
+        id: d.id,
+        data: d.data() as Record<string, unknown>,
+      }));
+      setInspectDocs(docs);
+      setCollectionCounts((prev) => ({ ...prev, [col.id]: snap.size }));
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: `ไม่สามารถเปิดดูข้อมูลใน ${col.id} ได้`,
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setLoadingInspect(false);
+    }
+  }
+
+  async function handleDeleteSingleDoc(colId: string, docId: string) {
+    if (!db) return;
+    setDeletingSingleDocId(docId);
+    try {
+      await deleteDoc(doc(db, colId, docId));
+      setInspectDocs((prev) => prev.filter((d) => d.id !== docId));
+      setCollectionCounts((prev) => ({
+        ...prev,
+        [colId]: typeof prev[colId] === "number" ? Math.max(0, (prev[colId] as number) - 1) : prev[colId],
+      }));
+      toast({ title: "ลบรายการสำเร็จ", description: `${colId}/${docId}` });
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "ลบรายการไม่สำเร็จ",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setDeletingSingleDocId(null);
     }
   }
 
@@ -782,47 +832,65 @@ export function DevDashboard() {
           </div>
 
           <div className="p-5 space-y-4">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+              <i className="fa-solid fa-shield-check text-emerald-600 shrink-0" />
+              <span>
+                ปลอดภัย: บัญชี <strong>Developer (dev)</strong> และ <strong>Admin Whitelist</strong> ไม่ได้อยู่ในรายการลบนี้ ไม่สามารถเผลอลบไอดี Dev จากหน้านี้ได้ และสามารถกด <strong>&ldquo;ดูข้อมูล&rdquo;</strong> เพื่อตรวจดูเอกสารข้างในก่อนลบทุกครั้ง
+              </span>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {FIRESTORE_COLLECTIONS_META.map((col) => {
                 const checked = selectedCollections.has(col.id);
                 const count = collectionCounts[col.id];
                 return (
-                  <label
+                  <div
                     key={col.id}
-                    className={`flex items-center justify-between gap-2 p-3 rounded-xl border text-xs cursor-pointer transition ${
+                    className={`flex flex-col justify-between gap-2 p-3 rounded-xl border text-xs transition ${
                       checked
                         ? "border-rose-400 bg-rose-500/10 text-foreground"
                         : "border-border bg-background hover:bg-muted/40 text-foreground"
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleCollectionSelection(col.id)}
-                        className="w-4 h-4 accent-rose-600 rounded cursor-pointer shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <div className="font-semibold truncate">{col.label}</div>
-                        <div className="text-[10px] text-muted-foreground">
-                          {col.category === "junk" ? "คอลเลกชันเก่า / ขยะ" : "ข้อมูลระบบโรงเรียน"}
+                    <label className="flex items-start justify-between gap-2 cursor-pointer">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleCollectionSelection(col.id)}
+                          className="w-4 h-4 mt-0.5 accent-rose-600 rounded cursor-pointer shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-semibold break-words">{col.label}</div>
+                          <div className="text-[10px] text-muted-foreground">
+                            {col.category === "junk" ? "คอลเลกชันเก่า / ขยะ" : "ข้อมูลระบบโรงเรียน"}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    {count !== undefined && (
-                      <span
-                        className={`px-2 py-0.5 rounded-md font-mono text-[11px] font-bold shrink-0 ${
-                          count === null
-                            ? "bg-muted text-muted-foreground"
-                            : count > 0
-                            ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                            : "bg-muted text-muted-foreground"
-                        }`}
+                      {count !== undefined && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md font-mono text-[11px] font-bold shrink-0 ${
+                            count === null
+                              ? "bg-muted text-muted-foreground"
+                              : count > 0
+                              ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {count === null ? "?" : `${count} รายการ`}
+                        </span>
+                      )}
+                    </label>
+                    <div className="flex items-center justify-end pt-1 border-t border-border/50">
+                      <button
+                        type="button"
+                        onClick={() => handleInspectCollection(col)}
+                        className="px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/80 text-foreground text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                       >
-                        {count === null ? "?" : `${count} รายการ`}
-                      </span>
-                    )}
-                  </label>
+                        <i className="fa-solid fa-eye text-[10px] text-primary" /> ดูข้อมูลข้างใน
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -844,6 +912,93 @@ export function DevDashboard() {
           </div>
         </section>
       </main>
+
+      {/* Collection Document Inspector Modal */}
+      {inspectingCollection && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+          onClick={() => setInspectingCollection(null)}
+        >
+          <div
+            className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-2xl bg-card border border-border shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-foreground truncate flex items-center gap-2">
+                  <i className="fa-solid fa-database text-primary" />
+                  <span>ข้อมูลในคอลเลกชัน: {inspectingCollection.label}</span>
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  แสดงสูงสุด 100 รายการแรก — สามารถตรวจสอบรายละเอียดหรือกดลบรายรายการได้
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectingCollection(null)}
+                className="w-8 h-8 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+              {loadingInspect ? (
+                <div className="py-12 text-center text-muted-foreground text-sm">
+                  <i className="fa-solid fa-circle-notch fa-spin mr-2 text-primary" /> กำลังดึงข้อมูลเอกสาร...
+                </div>
+              ) : inspectDocs.length === 0 ? (
+                <div className="py-12 text-center text-muted-foreground text-sm">
+                  ไม่มีข้อมูลหลงเหลืออยู่ในคอลเลกชันนี้ (0 รายการ)
+                </div>
+              ) : (
+                inspectDocs.map((item) => {
+                  const summaryTitle = String(
+                    item.data.name ||
+                      item.data.schoolName ||
+                      item.data.title ||
+                      item.data.studentName ||
+                      item.data.fullName ||
+                      item.data.email ||
+                      item.data.action ||
+                      item.data.message ||
+                      item.data.grade ||
+                      "",
+                  ).trim();
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-xl border border-border bg-background p-3.5 space-y-2 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-mono font-bold text-primary">ID: {item.id}</span>
+                          {summaryTitle && (
+                            <p className="font-semibold text-foreground mt-0.5 break-words">
+                              {summaryTitle}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={deletingSingleDocId === item.id}
+                          onClick={() => handleDeleteSingleDoc(inspectingCollection.id, item.id)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {deletingSingleDocId === item.id ? "กำลังลบ..." : "ลบรายการนี้"}
+                        </button>
+                      </div>
+                      <pre className="p-2.5 rounded-lg bg-muted/60 border border-border/70 text-[11px] font-mono text-muted-foreground overflow-x-auto max-h-36">
+                        {JSON.stringify(item.data, null, 2)}
+                      </pre>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Confirmation Modal */}
       {confirmCleanupOpen && (
